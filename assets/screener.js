@@ -8,6 +8,8 @@
      · 결과가 많으면 PAGE 개씩 나눠 그린다 ('더 보기')
      · 종목별 평가는 signal.js 에 캐시되고, 가격이 바뀐 종목만 다시 계산합니다
      · 소속 지수가 급락 중이면 기술 · 종합 기준의 강력 매수를 매수로 낮춥니다 (signal.js) — 낮춘 종목 수를 목록 위에 표시
+     · 신규 매수 보류(signal.js entry — 시장 지속 하락 등) 종목은 기본으로 빼고, '보류 종목 포함'을 켜면 사유와 함께 보여 줍니다.
+       시장 전체가 지속 하락이면 모든 국내 종목이 보류라 목록이 비므로, 조건 통과 종목을 찾을 수 있게 한다
    ============================================================= */
 window.QT = window.QT || {};
 (function (QT) {
@@ -19,11 +21,11 @@ window.QT = window.QT || {};
   const $ = function (s, r) { return (r || document).querySelector(s); };
 
   const cfg = (function () {
-    const d = { on:false, grade:'buy', basis:'combo' };
+    const d = { on:false, grade:'buy', basis:'combo', held:false };
     try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) return Object.assign(d, s); } catch (e) {}
     return d;
   })();
-  function save(){ try { localStorage.setItem(KEY, JSON.stringify({ on:cfg.on, grade:cfg.grade, basis:cfg.basis })); } catch (e) {} }
+  function save(){ try { localStorage.setItem(KEY, JSON.stringify({ on:cfg.on, grade:cfg.grade, basis:cfg.basis, held:cfg.held })); } catch (e) {} }
 
   function fin(v){ return v != null && isFinite(v); }
   function icons(){ if (window.lucide && window.lucide.createIcons) window.lucide.createIcons(); }
@@ -120,12 +122,13 @@ window.QT = window.QT || {};
     if (ev.fund) sub.push('재무 ' + ev.fund.score);
     }
     const badgeHtml = sp ? '<span class="sp-badge sm ' + sp.verdict.tone + '">' + sp.verdict.label + '</span>' : QT.Value.badge(g, sc, true);
-    return '<div class="scr-card' + (ev.code === cur ? ' on' : '') + '" data-code="' + ev.code + '" role="button" tabindex="0">' +
+    const hold = ev.entry && !ev.entry.allowed ? '<div class="sc-hold">신규 매수 보류 · ' + ev.entry.reasons.join(' · ') + '</div>' : '';
+    return '<div class="scr-card' + (ev.code === cur ? ' on' : '') + (hold ? ' held' : '') + '" data-code="' + ev.code + '" role="button" tabindex="0">' +
       '<div class="sc-top"><div class="sc-nm"><b>' + ev.st.name + '</b><span class="code">' + ev.code + '</span></div>' + badgeHtml + '</div>' +
       '<div class="sc-mid"><span class="sc-px num" data-f="px">' + price(ev.price, ev.st.cur) + '</span><span class="sc-ch num ' + cls(ev.rate) + '" data-f="ch">' + pct(ev.rate || 0) + '</span>' +
         '<span class="sc-up">' + (up ? '<small>' + up.by + '</small><b class="num ' + cls(up.v) + '">' + pct1(up.v) + '</b>' : '<small>상승 여력</small><b>—</b>') + '</span></div>' +
       (tags.length ? '<div class="sc-tags">' + tags.map(function (t) { return '<span>' + t.text + '</span>'; }).join('') + '</div>' : '') +
-      '<div class="sc-sub">' + sub.join(' · ') + '</div>' +
+      '<div class="sc-sub">' + sub.join(' · ') + '</div>' + hold +
     '</div>';
   }
 
@@ -134,9 +137,14 @@ window.QT = window.QT || {};
     const scored = evs.map(function (ev) { return { ev:ev, sc:scoreOf(ev) }; });
     const valid = scored.filter(function (x) { return fin(x.sc); });
     const sepa = cfg.basis === 'sepa';
-    const hits = valid.filter(function (x) { return (sepa ? sepaPass(x.ev) : x.sc >= min) && x.ev.entry.allowed; }).sort(sepa
-      ? function (a, b) { return a.ev.sepa.verdict.rank - b.ev.sepa.verdict.rank || b.sc - a.sc; }
-      : function (a, b) { return b.sc - a.sc || (b.ev.combo.total || 0) - (a.ev.combo.total || 0); });
+    const pass = valid.filter(function (x) { return sepa ? sepaPass(x.ev) : x.sc >= min; });
+    const heldPass = pass.filter(function (x) { return !x.ev.entry.allowed; }).length;      // 조건은 통과했지만 신규 매수 보류
+    /* 보류 포함이면 매수 가능한 종목을 먼저, 같은 묶음 안에서는 원래 순서 */
+    const hits = pass.filter(function (x) { return cfg.held || x.ev.entry.allowed; }).sort(function (a, b) {
+      return (b.ev.entry.allowed ? 1 : 0) - (a.ev.entry.allowed ? 1 : 0) || (sepa
+        ? a.ev.sepa.verdict.rank - b.ev.sepa.verdict.rank || b.sc - a.sc
+        : b.sc - a.sc || (b.ev.combo.total || 0) - (a.ev.combo.total || 0));
+    });
     const skipped = total - valid.length;
     const why = cfg.basis === 'tech' ? '실제 일봉이 없는' : cfg.basis === 'fund' ? '재무 데이터가 없는' : sepa ? '일봉이 1년 미만이거나 실제 일봉이 없는 (ETF 포함)' : '일봉 또는 재무 데이터가 없는';
     /* 시장 급락으로 강력 매수에서 내려온 종목 — 강력 매수 목록이 비거나 줄어든 이유 */
@@ -147,20 +155,26 @@ window.QT = window.QT || {};
       return hit;
     }).length;
     const blocked = valid.filter(function (x) { return !x.ev.entry.allowed; }).length;
+    /* 보류 사유별 종목 수 (조건 통과 종목 기준) — 시장 지속 하락처럼 한 사유가 전부를 막는 경우를 보여 준다 */
+    const why2 = {};
+    pass.forEach(function (x) { if (!x.ev.entry.allowed) x.ev.entry.reasons.forEach(function (r) { why2[r] = (why2[r] || 0) + 1; }); });
+    const whyText = Object.keys(why2).sort(function (a, b) { return why2[b] - why2[a]; }).slice(0, 3).map(function (r) { return r + ' ' + why2[r]; }).join(' · ');
     /* 사전 계산 점수로 평가한 종목이 있으면 그 기준일을 알린다 */
     const preN = cfg.basis === 'fund' ? 0 : valid.filter(function (x) { return sepa ? x.ev.sepa && x.ev.sepa.pre : x.ev.tech && x.ev.tech.pre; }).length;
     const sm = M.screenMeta ? M.screenMeta() : null;
-    const head = (blocked ? '<div class="scr-skip">시장·시세 상태로 신규 매수 보류 ' + blocked + '종목</div>' : '') + (fetching ? '<div class="scr-skip">공공데이터 일봉 ' + fetching + '종목을 받는 중 — 받는 대로 다시 평가합니다.</div>' : '') +
+    const head = (blocked ? '<div class="scr-skip">시장·시세 상태로 신규 매수 보류 ' + blocked + '종목' +
+        (heldPass ? ' — 이 중 조건 통과 ' + heldPass + '종목' + (cfg.held ? '은 목록에 함께 표시 (' + whyText + ')' : '') : '') + '</div>' : '') +
+      (heldPass && !cfg.held ? '<button type="button" class="scr-held-btn" data-held="1">조건 통과 · 보류 중 ' + heldPass + '종목도 보기</button>' : '') + (fetching ? '<div class="scr-skip">공공데이터 일봉 ' + fetching + '종목을 받는 중 — 받는 대로 다시 평가합니다.</div>' : '') +
       (preN && sm && (sm.basDt || sm.usBasDt) ? '<div class="scr-skip">' + preN + '종목의 ' + (sepa ? 'SEPA 판정' : '기술 점수') + '은 ' + [sm.basDt ? '국내 ' + sm.basDt : '', sm.usBasDt ? '미국 ' + sm.usBasDt : ''].filter(Boolean).join(' · ') + ' 종가 기준 사전 계산 값입니다 — 종목을 열면 최신 시세로 다시 계산합니다.</div>' : '') +
       '<div class="scr-head"><b>' + BASIS[cfg.basis] + ' 기준 · ' + gradeName() + '</b>' +
-      '<span><em class="num">' + hits.length + '</em>종목 / 분석 ' + valid.length + '종목</span></div>' +
+      '<span><em class="num">' + hits.length + '</em>종목' + (cfg.held && heldPass ? ' (보류 ' + heldPass + ')' : '') + ' / 분석 ' + valid.length + '종목</span></div>' +
       (skipped ? '<div class="scr-skip">' + why + ' ' + skipped + '종목은 제외했습니다.</div>' : '') +
       (cut ? '<div class="scr-skip mk">시장 급락 중(' + Object.keys(idx).map(function (k) { return idx[k]; }).join(' · ') + ') — ' + cut + '종목의 강력 매수를 매수로 낮췄습니다.</div>' : '');
     const cur = ctx.current();
     const more = hits.length > shown ? '<button type="button" class="scr-more">더 보기 <span class="num">' + shown + ' / ' + hits.length + '</span></button>' : '';
     const body = hits.length ? hits.slice(0, shown).map(function (x) { return cardHtml(x.ev, x.sc, cur); }).join('') + more
       : '<div class="empty">조건에 맞는 종목이 없습니다.<br>' + (cfg.grade === 'sbuy' ? '<b>' + (sepa ? 'TT 통과 전체' : '매수 이상 전체') + '</b>로 넓히거나 ' : '') + '분석 기준을 바꿔 보세요.' +
-        (!valid.length ? '' : sepa ? '<br><span class="muted">Trend Template 통과 ' + valid.filter(function (x) { return SP.PASSED[x.ev.sepa.key]; }).length + '종목 (신규 매수 보류 포함)</span>'
+        (!valid.length ? '' : sepa ? '<br><span class="muted">Trend Template 통과 ' + valid.filter(function (x) { return SP.PASSED[x.ev.sepa.key]; }).length + '종목 (신규 매수 보류 포함)' + (heldPass && !cfg.held ? ' — 위 버튼으로 보류 종목을 함께 볼 수 있습니다' : '') + '</span>'
           : '<br><span class="muted">현재 최고 점수: ' + Math.max.apply(null, valid.map(function (x) { return x.sc; })) + '점</span>') + '</div>';
     const html = head + body;
     if (html !== lastHtml){ el.innerHTML = html; lastHtml = html; }
@@ -179,7 +193,7 @@ window.QT = window.QT || {};
       }
     }
     const list = pool(tab, mkt, watchlist);
-    const key = tab + '|' + mkt + '|' + list.map(function (s) { return s.code; }).join(',') + '|' + cfg.basis + '|' + cfg.grade;
+    const key = tab + '|' + mkt + '|' + list.map(function (s) { return s.code; }).join(',') + '|' + cfg.basis + '|' + cfg.grade + '|' + cfg.held;
     if (key !== job.key) shown = PAGE;
     if (!list.length){
       job.id++; job.key = key;
@@ -224,6 +238,10 @@ window.QT = window.QT || {};
     if (help) help.textContent = sepa ? 'SEPA = Trend Template 8개 충족 · 매수 시점 = 최근 5거래일 안 피봇 돌파 + 피봇 ~ +5%'
       : '종합 = 기술 50% + 재무 50% · 80점↑ 강력 매수 · 65점↑ 매수';
     $('#scr-btn').classList.toggle('on', cfg.on);
+    document.querySelectorAll('#scr-held button').forEach(function (b) { b.classList.toggle('on', (b.dataset.v === '1') === !!cfg.held); });
+    /* 추천 보기에서는 이 탭이 전 종목(사전 계산)을 평가한다 — 이름이 '시가총액 상위'면 일부만 보는 것으로 오해한다 */
+    const all = $('[data-tab="all"]');
+    if (all) all.textContent = cfg.on ? '전체 종목' : '시가총액 상위';
     document.querySelectorAll('#scr-grade button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === cfg.grade); });
     document.querySelectorAll('#scr-basis button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === cfg.basis); });
   }
@@ -248,10 +266,13 @@ window.QT = window.QT || {};
     });
     $('#scr-panel').addEventListener('click', function (e) {
       const b = e.target.closest('button[data-v]'); if (!b) return;
-      if (b.closest('#scr-grade')) cfg.grade = b.dataset.v; else cfg.basis = b.dataset.v;
+      if (b.closest('#scr-grade')) cfg.grade = b.dataset.v;
+      else if (b.closest('#scr-held')) cfg.held = b.dataset.v === '1';
+      else cfg.basis = b.dataset.v;
       cfg.on = true; save(); syncBar(); ctx.refresh();
     });
     $('#wl').addEventListener('click', function (e) {
+      if (e.target.closest('.scr-held-btn')){ cfg.held = true; save(); syncBar(); lastHtml = ''; ctx.refresh(); return; }
       if (!e.target.closest('.scr-more')) return;
       shown += PAGE; lastHtml = ''; ctx.refresh();
     });
