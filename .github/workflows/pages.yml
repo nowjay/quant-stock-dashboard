@@ -65,6 +65,12 @@ jobs:
         # · 새로 받은 날짜가 있으면 changed=true 를 남긴다 → 그때만 캐시 저장 (실패 · 취소로 끝나도 저장)
         run: python3 tools/build_krx.py
 
+      # 스크리너가 일봉 파일 수천 개를 받지 않고 전 종목을 평가하도록, 같은 채점 코드(assets/core)를 node 로 돌려
+      # krx/screen.json 하나로 만든다 (약 10초). 실패해도 배포는 계속한다 — 이 파일이 없으면 스크리너는 시가총액 상위만 평가
+      - name: 스크리너 전 종목 점수 사전 계산
+        continue-on-error: true
+        run: node tools/build_screen.js
+
       - name: 공공데이터 캐시 저장
         if: always() && steps.krx.outputs.changed == 'true'
         uses: actions/cache/save@v4

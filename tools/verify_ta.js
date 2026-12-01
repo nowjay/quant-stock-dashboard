@@ -13,6 +13,7 @@
       · 시장(종합 지수) 반영 — 급락 판단 · 점수 상한 · 과거 봉에 미래 지수를 쓰지 않는지
       · 평단가 기준 포지션 판단 — 손절선 · 익절선 · 추가 매수 조건
       · 캔들(연속 봉 · 꼬리 · 장악형 · 장대봉) 판정 · 추세추종 신호 · 점수 가감 (지표 점수 + 가감 = 종합 점수, 미래 봉 · 진행 중인 봉 미사용)
+      · SEPA — Trend Template · RS 분위 · 베이스 · 돌파 · 추격 금지 · 판정 불가 · 사전 계산 행 · 실적 조건
    ② 신뢰도 리포트 — '그 시점까지의 데이터만' 써서 과거 각 시점에 같은 계산을 적용
       · 종합 점수 등급별 10거래일 뒤 수익률 (같은 날 종목 평균 대비)
       · 목표가 · 손절가의 표시 도달확률 vs 실제 도달률 (보정 상태)
@@ -31,7 +32,7 @@ const N = +(args[args.indexOf('--n') + 1]) > 0 && args.indexOf('--n') >= 0 ? +ar
 const win = { QT:{} };
 const ctx = vm.createContext({ window:win, console:console, Intl:Intl, Date:Date, Math:Math, isFinite:isFinite,
   fetch:function () { return Promise.reject(new Error('fetch 없음')); } });
-['market-data', 'indicators', 'candles', 'scoring', 'position', 'patterns', 'targets', 'analysis', 'backtest', 'signal', 'fundamentals'].forEach(function (m) {
+['market-data', 'indicators', 'candles', 'scoring', 'position', 'patterns', 'targets', 'analysis', 'backtest', 'signal', 'fundamentals', 'sepa'].forEach(function (m) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'assets/core', m + '.js'), 'utf8'), ctx, { filename:m + '.js' });
 });
 const QT = win.QT, I = QT.Indicators, M = QT.Market;
@@ -466,6 +467,102 @@ check('최근 신호 카드 — 캔들은 점수와 같은 판정 · 연속 봉�
   assert.deepStrictEqual(titles(b, { open:true }), ['음봉 3연속 (흑삼병)@1', '장대양봉@4']);
   const ev = Array.from(QT.Patterns.detect(b, I.set(b), 60)).filter(function (e) { return e.kind === 'candle' && e.dir < 0; })[0];
   assert.deepStrictEqual([ev.weight, ev.dir], [2, -1]);                                                    // 세기 0.8 이상은 차트 마커로도 표시
+});
+check('스크리너 사전 계산 — 배포 때 계산한 점수 · 상한 · 매매 보류가 직접 계산과 같음', function () {
+  const B = require('./build_screen.js'), S = QT.Scoring, n = sample.length;
+  const st ={ code:'005930', name:'표본', market:'KOSPI', type:'stock', cur:'KRW' };
+  const rows = sample.map(function (b) { return [b.t, b.o, b.h, b.l, b.c, b.v]; });
+  const pre = B.scoreOne(B.loadCore(path.join(__dirname, '..')), st, rows);   // 배포 스크립트와 같은 방식(별도 vm)으로 계산
+  const core = QT.Analysis.core(sample, 'KRW', {});
+  const crash = S.marketAt(fakeIndex([-2.5]), null, true), calm = S.marketAt(fakeIndex([]), null, true);
+  [crash, calm].forEach(function (mk) {
+    const t = QT.Signal.tech(sample, core.ind, mk, { open:false }), p = QT.Signal.preTech(pre, mk);
+    assert.deepStrictEqual([p.raw, p.score, p.marketCut], [t.raw, t.score, t.marketCut]);
+    assert.deepStrictEqual(Array.from(p.tags).filter(function (x) { return x.tone === 'good'; }).map(function (x) { return x.text; }),
+      Array.from(t.tags).filter(function (x) { return x.tone === 'good'; }).slice(0, 4).map(function (x) { return x.text; }));
+    assert.strictEqual(p.tags.some(function (x) { return x.text === '#시장급락'; }), !!mk.risk);
+    assert.strictEqual(QT.Signal.combine(p, { score:70 }).total, QT.Signal.combine(t, { score:70 }).total);
+  });
+  const T = QT.Targets.build(sample, core, st);
+  assert.ok(Math.abs(pre.g - T.mid.base.pct) < 0.01);
+  assert.strictEqual(pre.t, sample[n - 1].t);
+  /* 매매 보류: 일봉 없이 사전 계산만 있어도 '실제 일봉 없음'이 아니고, 마지막 봉이 5일 넘게 지나면 지연으로 보류 */
+  const fresh = QT.Signal.entry({ code:'XPRE', type:'stock' }, null, calm, pre.t + 86400000, pre);
+  assert.ok(fresh.reasons.indexOf('실제 일봉 없음') < 0 && fresh.reasons.indexOf('일봉이 5일 이상 지연됨') < 0, fresh.reasons.join());
+  const stale = QT.Signal.entry({ code:'XPRE', type:'stock' }, null, calm, pre.t + 6 * 86400000, pre);
+  assert.ok(stale.reasons.indexOf('일봉이 5일 이상 지연됨') >= 0);
+  assert.ok(QT.Signal.entry({ code:'XPRE', type:'stock' }, null, calm, pre.t).reasons.indexOf('실제 일봉 없음') >= 0);   // 사전 계산도 없으면 그대로
+});
+check('SEPA — Trend Template · RS 분위 · 베이스 · 돌파 · 추격 금지 · 사전 계산 행 · 실적 조건', function () {
+  const SP = QT.Sepa, day = 86400000, t0 = Date.UTC(2024, 0, 2, 6, 30);
+  /* 꾸준히 오르다(하루 +0.4%) 300원 근처 좁은 박스(±1%)에서 29일 쉬고, 마지막 날 거래량 3배로 박스 위에서 마감 */
+  function bars(last, n){
+    const out = [];
+    for (let i = 0; i < 299; i++){
+      const c = i < 270 ? 300 * Math.pow(1.004, i - 270) : 300;
+      out.push({ t:t0 + i * day, o:c, h:c * 1.01, l:c * 0.99, c:c, v:1000 });
+    }
+    if (last) out.push({ t:t0 + 299 * day, o:301, h:last * 1.005, l:300, c:last, v:3000 });
+    return n ? out.slice(0, n) : out;
+  }
+  const spread = []; for (let k = 0; k <= 100; k++) spread.push(-0.5 + k / 100);
+  const rsq = SP.quantiles(spread);
+  assert.strictEqual(rsq.length, 99); assert.strictEqual(SP.quantiles(spread.slice(0, 40)), null);   // 표본 50개 미만이면 분위표 없음
+  assert.deepStrictEqual([SP.rsPct(-9, rsq), SP.rsPct(0, rsq), SP.rsPct(9, rsq)], [1, 50, 99]);
+  const buy = SP.analyze(bars(310), { rsq:rsq });
+  assert.deepStrictEqual([buy.key, buy.count, buy.rs.v, buy.stage.n], ['buy', 8, 99, 2]);
+  assert.ok(Math.abs(buy.breakout.pivot - 303) < 1e-9 && buy.breakout.ago === 0 && buy.breakout.volX >= 2.9);
+  assert.ok(Math.abs(buy.stop.s7 - 310 * 0.93) < 1e-9 && Math.abs(buy.zone[1] - 303 * 1.05) < 1e-9);
+  assert.strictEqual(SP.analyze(bars(330), { rsq:rsq }).key, 'extended');                 // 피봇 +5% 초과 — 추격 금지
+  const setup = SP.analyze(bars(0), { rsq:rsq });
+  assert.deepStrictEqual([setup.key, setup.breakout], ['setup', null]);                     // 돌파 전 좁은 베이스
+  assert.ok(setup.base.depth < 0.25 && setup.base.tight < 0.10);
+  const weak = SP.analyze(bars(310), { rsq:SP.quantiles(spread.map(function (v) { return v + 5; })) });
+  assert.deepStrictEqual([weak.key, weak.rs.v, weak.count], ['avoid', 1, 7]);               // RS 부족이면 조건 미충족
+  const flat = bars(310).map(function (b) { return [QT.Scoring.dayOf(b.t), 1000]; });
+  const idx = SP.analyze(bars(310), { bench:flat });
+  assert.deepStrictEqual([idx.key, idx.rs.basis, idx.rs.ok], ['buy', 'index', true]);      // 분위표 없으면 지수 대비
+  assert.strictEqual(SP.analyze(bars(310), {}).key, 'rs');                                  // 비교 자료가 없으면 RS 확인 필요
+  assert.strictEqual(SP.analyze(bars(0, 200), { rsq:rsq }).key, 'na');                       // 일봉 253개 미만
+  const down = SP.analyze(bars(310).map(function (b, i, a) { const x = a[a.length - 1 - i]; return Object.assign({}, x, { t:b.t }); }), { rsq:rsq });
+  assert.deepStrictEqual([down.key, down.stage.n], ['avoid', 4]);
+  const row = SP.toRow(buy), back = SP.fromRow(row);
+  assert.deepStrictEqual([row.k, row.n, row.r, row.pv, row.b], ['buy', 8, 99, 303, 0]);
+  assert.deepStrictEqual([back.key, back.rs.v, back.rs.ok, back.pivot, back.breakout.ago], ['buy', 99, true, 303, 0]);
+  assert.deepStrictEqual(Object.assign({}, SP.toRow(SP.analyze(bars(310), { rsq:SP.quantiles(spread.map(function (v) { return v + 5; })) }))), { k:'avoid', n:7, r:1 });
+  /* 실적: 분기 EPS · 매출 전년 동기, 이익률, 연간 EPS, ROE — 전년 동기가 없으면 확인 불가 */
+  const f = { quarter:{ p:['2025.06', '2025.09', '2026.03', '2026.06', '2026.09'], e:[0, 0, 0, 0, 1], eps:[100, 110, 120, 140, 999], rev:[1000, 1000, 1100, 1150, 9999], opm:[10, 10, 11, 12, 30] },
+    annual:{ p:['2024', '2025'], e:[0, 0], eps:[400, 480], roe:[12, 15] } };
+  const E = SP.earnings(f, 18);
+  assert.deepStrictEqual(Array.from(E).map(function (x) { return x.key + ':' + x.ok; }), ['qeps:true', 'qrev:false', 'opm:true', 'aeps:false', 'roe:true']);
+  assert.strictEqual(SP.earnings({ quarter:{ p:['2026.03', '2026.06'], e:[0, 0], eps:[1, 2], rev:[1, 2], opm:[1, 2] }, annual:{} }, null)[0].ok, null);
+});
+check('스크리너 사전 계산 스크립트 — 파일 생성 · 짧은 일봉 제외 · 입력 없으면 건너뜀 · 결과가 비면 실패', function () {
+  const os = require('os'), cp = require('child_process');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'verify_screen_')), dir = path.join(tmp, 'krx');
+  const runIt = function () { return cp.spawnSync(process.execPath, [path.join(__dirname, 'build_screen.js'), '--dir', dir], { encoding:'utf8' }); };
+  try {
+    fs.mkdirSync(path.join(dir, 'd'), { recursive:true });
+    let r = runIt();
+    assert.ok(r.status === 0 && /건너뜁니다/.test(r.stdout) && !fs.existsSync(path.join(dir, 'screen.json')), r.stdout);
+    const rows = sample.map(function (b) { return [b.t, b.o, b.h, b.l, b.c, b.v]; });
+    const item = function (t) { return { n:'표본', m:'KOSPI', t:t, p:1, d:0, r:0, v:1, a:1, mc:1 }; };
+    fs.writeFileSync(path.join(dir, 'quotes.json'), JSON.stringify({ basDt:'2026-01-02', items:{ '000001':item('stock'), '000002':item('stock'), '000003':item('etf') } }));
+    fs.writeFileSync(path.join(dir, 'd', '000002.json'), JSON.stringify(rows.slice(-30)));            // 일봉 30개 — 점수 없음
+    r = runIt();
+    assert.ok(r.status === 1 && /비었습니다/.test(r.stdout), r.stdout);                                // 계산된 종목이 하나도 없으면 실패
+    fs.writeFileSync(path.join(dir, 'd', '000001.json'), JSON.stringify(rows));
+    fs.writeFileSync(path.join(dir, 'd', '000003.json'), JSON.stringify(rows));
+    r = runIt();
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    const out = JSON.parse(fs.readFileSync(path.join(dir, 'screen.json'), 'utf8'));
+    assert.deepStrictEqual([out.basDt, out.count, out.skipped, Object.keys(out.items).sort().join()], ['2026-01-02', 2, 1, '000001,000003']);
+    assert.ok(out.items['000001'].s >= 0 && out.items['000001'].s <= 100 && out.items['000001'].t === rows[rows.length - 1][0]);
+    /* SEPA: 주식 2종목뿐이라 RS 분위표는 없고(50개 미만), 주식에만 판정 행이 붙는다 */
+    assert.deepStrictEqual([out.rsq, out.rsN], [null, 1]);
+    assert.ok(out.items['000001'].sp && /^(rs|avoid)$/.test(out.items['000001'].sp.k) && out.items['000001'].sp.r == null, JSON.stringify(out.items['000001'].sp));
+    assert.strictEqual(out.items['000003'].sp, undefined);
+  } finally { fs.rmSync(tmp, { recursive:true, force:true }); }
 });
 console.log(process.exitCode ? '계산 검증 실패' : '계산 검증 통과 (' + passed + '개 항목)');
 if (!REPORT || process.exitCode) return;

@@ -48,9 +48,11 @@ window.QT = window.QT || {};
   const REAL_SRC = {};                 // 실제 일봉 출처: 'krx'(공공데이터) | 'krx+toss' | 'bundle'(history.json) | 'toss'
   let META = { symbols:null, quotes:null, history:null, source:'seed' };
 
-  /* 공공데이터포털 금융위원회 시세 — items: 최근 거래일 종가, top: 스크리너 대상(시가총액 상위) */
+  /* 공공데이터포털 금융위원회 시세 — items: 최근 거래일 종가, top: 스크리너 대상(시가총액 상위 — 사전 계산이 없을 때만)
+     screen: 배포 때 전 종목을 미리 계산한 스크리너 기술 점수 (tools/build_screen.js → krx/screen.json, 스크리너를 켤 때 받음) */
   const KRX = { dir:'', basDt:null, first:null, source:'', etf:false, count:0,
-                items:{}, top:{}, loaded:{}, failed:{}, pending:{}, lastT:{}, bundle:{} };
+                items:{}, top:{}, loaded:{}, failed:{}, pending:{}, lastT:{}, bundle:{},
+                screen:null, screenState:'idle', screenP:null };
   const KRX_TOP = { stock:150, etf:40 };
 
   function register(row){
@@ -405,6 +407,28 @@ window.QT = window.QT || {};
   }
   function krxMeta(){ return KRX.basDt ? { basDt:KRX.basDt, first:KRX.first, source:KRX.source, etf:KRX.etf, count:KRX.count } : null; }
 
+  /** 전 종목 스크리너 점수를 한 번만 받는다 — 상태: idle → loading → ready | none(파일 없음 · 기준일 불일치 · 실패) */
+  function loadScreen(){
+    if (KRX.screenP) return KRX.screenP;
+    if (!KRX.dir){ KRX.screenState = 'none'; return (KRX.screenP = Promise.resolve(false)); }
+    KRX.screenState = 'loading';
+    KRX.screenP = jget(KRX.dir + 'screen.json').then(function (s) {
+      /* 시세(quotes.json)와 다른 날의 점수는 쓰지 않는다 — 캐시에 남은 지난 파일 등 */
+      if (!s || !s.items || s.basDt !== KRX.basDt) throw new Error('기준일 불일치 (' + (s && s.basDt) + ' ≠ ' + KRX.basDt + ')');
+      KRX.screen = s; KRX.screenState = 'ready';
+      return true;
+    }).catch(function (e) {
+      KRX.screen = null; KRX.screenState = 'none';
+      console.warn('[QT] 스크리너 사전 계산 없음 — 시가총액 상위만 평가합니다', e.message);
+      return false;
+    });
+    return KRX.screenP;
+  }
+  function screenOf(code){ return KRX.screen ? KRX.screen.items[code] || null : null; }
+  function screenMeta(){ return { state:KRX.screenState, basDt:KRX.screen ? KRX.screen.basDt : null, count:KRX.screen ? KRX.screen.count : 0 }; }
+  /** SEPA 상대강도 분위표 (국내 주식 전 종목, 기준일 basDt) — 없으면 null */
+  function screenRsq(){ return KRX.screen && KRX.screen.rsq ? { q:KRX.screen.rsq, basDt:KRX.screen.basDt, n:KRX.screen.rsN } : null; }
+
   /* 토스증권 실제 1분봉 — [{t,o,h,l,c,v}] 오래된 순 */
   function setMinutes(code, bars, source){
     if (!BY_CODE[code] || !bars || !bars.length) return false;
@@ -515,7 +539,7 @@ window.QT = window.QT || {};
     applyTick:applyTick, snapshot:snapshot, lightQuote:lightQuote, isReal:isReal, hasData:hasData, onLate:onLate, barOpen:barOpen,
     setDaily:setDaily, realSource:realSource,
     hasKrx:hasKrx, isKrxTop:isKrxTop, needsDaily:needsDaily, ensureDaily:ensureDaily, ensureMany:ensureMany,
-    appendDaily:appendDaily, krxMeta:krxMeta, setMinutes:setMinutes, minuteSource:minuteSource,
+    appendDaily:appendDaily, krxMeta:krxMeta, loadScreen:loadScreen, screenOf:screenOf, screenMeta:screenMeta, screenRsq:screenRsq, setMinutes:setMinutes, minuteSource:minuteSource,
     meta: function (){ return META; }
   };
 })(window.QT);
