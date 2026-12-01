@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gothic+A1:wght@400;500;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="assets/css/app.css?v=20261201a">
+<link rel="stylesheet" href="assets/css/app.css?v=20261201d">
 </head>
 <body data-view="home">
 <script>/* 마지막으로 본 화면을 먼저 적용해 깜빡임을 막는다 (app.js 의 VIEW_KEY) */
@@ -77,6 +77,11 @@
         <div class="scr-grp"><span>분석 기준</span>
           <div class="seg2" id="scr-basis" role="group" aria-label="분석 기준">
             <button data-v="tech">기술적</button><button data-v="fund">재무 가치</button><button data-v="combo">종합</button><button data-v="sepa">SEPA</button>
+          </div>
+        </div>
+        <div class="scr-grp"><span>신규 매수 보류 종목</span>
+          <div class="seg2" id="scr-held" role="group" aria-label="신규 매수 보류 종목">
+            <button data-v="0">제외</button><button data-v="1">포함</button>
           </div>
         </div>
         <p class="scr-help">종합 = 기술 50% + 재무 50% · 80점↑ 강력 매수 · 65점↑ 매수</p>
@@ -526,7 +531,7 @@
 <script src="assets/value.js?v=20261201c"></script>
 <script src="assets/sepa-view.js?v=20261201c"></script>
 <script src="assets/watchboard.js?v=20261201a"></script>
-<script src="assets/screener.js?v=20261201a"></script>
+<script src="assets/screener.js?v=20261201d"></script>
 <script src="assets/importer.js?v=20261014a"></script>
 <script src="assets/learn.js?v=20261014a"></script>
 <script src="assets/app.js?v=20261201c"></script>
