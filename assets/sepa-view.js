@@ -12,6 +12,11 @@ window.QT = window.QT || {};
   const view = { visible:false, st:null, a:null, code:null, last:0 };
   let ctx = { tip:function () { return ''; }, openPanel:null };
 
+  /* 과거 검증 요약 (SEPA_비교_백테스트.md · tools/backtest_sepa.js) — 종목 시장에 맞춰 보여 준다 */
+  const VALID = {
+    kr:'국내 일봉 약 11개월(2025-10 ~ 2026-09) 검증에서 Trend Template 통과 종목은 이후 60거래일 동안 시장 평균보다 +5.0%p 더 올랐지만, 거래 승률은 16~19%였고 같은 기간 지수 보유를 이기지 못했습니다.',
+    us:'미국 S&P500 · NASDAQ-100 약 4년(2022-11 ~ 2026-11) 검증에서 Trend Template 통과 종목의 60거래일 초과수익은 +0.5%p로 작았고, SEPA 청산 기준 거래당 평균 +1.1% · 승률 29% · 손익비 1.40이었습니다. 돌파 진입 근사는 성과를 더하지 못했고, 현재 지수 구성 종목만 쓴 검증이라 생존 편향이 있습니다.'
+  };
   function fin(v){ return v != null && isFinite(v); }
   function icons(){ if (window.lucide && window.lucide.createIcons) window.lucide.createIcons(); }
   function price(v, cur){ return !fin(v) ? '—' : cur === 'USD' ? '$' + v.toFixed(2) : Math.round(v).toLocaleString('ko-KR') + '원'; }
@@ -27,7 +32,7 @@ window.QT = window.QT || {};
     if (!M.isReal(st.code)) return { empty:'실제 일봉이 없어 판정하지 않습니다. 차트의 과거 경로는 표시용 시뮬레이션입니다.' };
     if (a.quality && a.quality.level === 'low') return { empty:'일봉 데이터를 믿기 어려워 판정을 보류합니다.<br><span class="muted">' + esc(a.quality.notes && a.quality.notes[0] ? a.quality.notes[0].text : '') + '</span>' };
     const daily = M.daily(st.code), bars = a.daily.open ? daily.slice(0, -1) : daily;
-    const rq = st.cur === 'KRW' && M.screenRsq ? M.screenRsq() : null, mk = QT.Markets && QT.Markets.benchmark ? QT.Markets.benchmark(st) : null;
+    const rq = M.screenRsq ? M.screenRsq(st.cur) : null, mk = QT.Markets && QT.Markets.benchmark ? QT.Markets.benchmark(st) : null;
     const r = SP.analyze(bars, rq ? { rsq:rq.q, rsBasDt:rq.basDt } : { bench:mk && mk.h });
     const snap = M.lightQuote(st.code), fa = F && snap && snap.price ? F.analyze(st.code, snap.price) : null;
     return { r:r, rq:rq, mk:mk, earn:fa ? SP.earnings(fa.f, fa.v && fa.v.roe) : (F && F.raw(st.code) ? SP.earnings(F.raw(st.code), null) : null),
@@ -55,7 +60,7 @@ window.QT = window.QT || {};
       : '<span class="sp-chip' + (r.rs.ok ? ' on' : '') + '">지수 대비 <b class="num">' + pct1(r.rs.gap) + 'p</b></span>';
     const hold = !c.entry.allowed && (r.key === 'buy' || r.key === 'setup')
       ? '<div class="sp-hold"><i data-lucide="octagon-pause"></i><span><b>신규 매수 보류</b> · ' + c.entry.reasons.join(' · ') + '</span></div>' : '';
-    const app = a.daily && a.quality.level !== 'low' ? '<div class="sp-app">기본 분석 의견 <b>' + esc(a.daily.verdict) + '</b> <span class="num">(' + (a.daily.score > 0 ? '+' : '') + a.daily.score + ')</span>' +
+    const app = a.daily && a.quality.level !== 'low' ? '<div class="sp-app">기본 분석 의견 <b>' + esc(a.daily.verdict) + '</b> <span class="num">(' + (a.daily.score > 0 ? '+' : a.daily.score < 0 ? '−' : '') + Math.abs(a.daily.score) + ')</span>' +
       (ctx.openPanel ? ' <button type="button" class="sp-link" data-go="analysis">AI 분석 보기</button>' : '') + '</div>' : '';
     return '<div class="card-hd"><i data-lucide="mountain"></i><h2>SEPA 판정</h2><span class="sub">마크 미너비니 방식 · 마감 일봉' + tip('sepa') + '</span></div>' +
       '<div class="sp-hero">' + badge(r.verdict) + '<p>' + why + '</p>' +
@@ -63,7 +68,7 @@ window.QT = window.QT || {};
       '<span class="sp-chip' + (r.stage.n === 2 ? ' on' : '') + '">' + r.stage.label + '</span></div>' + hold + app + '</div>';
   }
   function ttCard(st, c){
-    const r = c.r, rsNote = r.rs && r.rs.basis === 'universe' ? '국내 주식 ' + (c.rq && c.rq.n ? c.rq.n.toLocaleString('ko-KR') + '종목' : '전 종목') + ' 대비 · ' + (r.rs.basDt || '') + ' 기준'
+    const r = c.r, rsNote = r.rs && r.rs.basis === 'universe' ? (c.rq ? c.rq.label : '전 종목') + ' ' + (c.rq && c.rq.n ? c.rq.n.toLocaleString('ko-KR') + '종목' : '') + ' 대비 · ' + (r.rs.basDt || '') + ' 기준'
       : r.rs && r.rs.basis === 'index' ? (c.mk ? c.mk.name : '소속 지수') + '와 같은 식(1년 가중 수익률)으로 비교한 근사' : '';
     return '<div class="card-hd"><i data-lucide="list-checks"></i><h2>Trend Template</h2><span class="sub">' + r.count + ' / 8 충족' + ctx.tip('tt') + '</span></div>' +
       '<div class="sp-list">' + r.tt.map(function (x, k) {
@@ -87,7 +92,8 @@ window.QT = window.QT || {};
     return '<div class="card-hd"><i data-lucide="crosshair"></i><h2>매수 시점 · 손절 기준</h2><span class="sub">피봇 · VCP 근사' + ctx.tip('vcp') + '</span></div>' +
       '<div class="sp-kv">' + rows.map(function (x) { return '<div><span>' + x[0] + '</span><b class="num">' + x[1] + '</b><small>' + x[2] + '</small></div>'; }).join('') + '</div>' +
       '<div class="sp-stop"><div><span>손절 −7% (' + refName + ' 기준)</span><b class="num">' + price(r.stop.s7, cur) + '</b></div>' +
-      '<div><span>최대 −10%</span><b class="num">' + price(r.stop.s10, cur) + '</b></div></div>' +
+      '<div><span>최대 −10%</span><b class="num">' + price(r.stop.s10, cur) + '</b></div>' +
+      '<div class="trail"><span>추적 매도선 (50일선)</span><b class="num">' + price(r.ma && r.ma.m50, cur) + '</b><small>종가가 아래로 내려가면 매도</small></div></div>' +
       (fin(stopAtr) ? '<p class="sp-foot' + (stopAtr < 1.5 ? ' warn' : '') + '">하루 변동폭(ATR 14)이 주가의 ' + r.atrPct.toFixed(1) + '%라 7% 손절은 약 ' + stopAtr.toFixed(1) + ' ATR입니다.' +
         (stopAtr < 1.5 ? ' 변동성이 커서 7% 손절은 흔들림에 걸리기 쉽습니다 — 과거 검증에서는 10%가 나았습니다.' : '') + ctx.tip('sepaStop') + '</p>' : '');
   }
@@ -115,8 +121,8 @@ window.QT = window.QT || {};
   function render(){
     const el = $('#panel-sepa'), st = view.st, a = view.a;
     if (!el || !st) return;
-    /* 국내 주식은 RS 분위표(screen.json)를 한 번 받는다 — 오면 다시 그린다 */
-    if (st.cur === 'KRW' && M.screenMeta && M.screenMeta().state === 'idle') M.loadScreen().then(function () { if (view.visible) render(); });
+    /* RS 분위표(국내 krx/screen.json · 미국 us/screen.json)를 한 번 받는다 — 오면 다시 그린다 */
+    if (M.screenMeta && M.screenMeta().state === 'idle') M.loadScreen().then(function () { if (view.visible) render(); });
     const c = compute(st, a);
     if (c.empty){
       el.innerHTML = '<section class="card"><div class="card-hd"><i data-lucide="mountain"></i><h2>SEPA 판정</h2><span class="sub">마크 미너비니 방식' + ctx.tip('sepa') + '</span></div><div class="empty">' + c.empty + '</div></section>';
@@ -130,8 +136,8 @@ window.QT = window.QT || {};
         '<section class="card">' + earnCard(st, c) + '</section>' +
         '<section class="card">' + marketCard(st, c) + '</section>' +
         '<div class="note">SEPA(Specific Entry Point Analysis)는 마크 미너비니의 성장주 매매 방법을 단순한 규칙으로 옮긴 참고 판정입니다. ' +
-        '베이스 · 돌파는 VCP를 기계적으로 근사했고, 실적 조건은 판정에 넣지 않았습니다. 국내 일봉 약 11개월 과거 검증에서 Trend Template 통과 종목은 이후 60거래일 동안 시장 평균보다 +5.0%p 더 올랐지만 ' +
-        '−7% 손절 기준 승률은 16~19%였습니다 (손실은 작게, 이익은 크게 가져가는 구조). 같은 기간 지수 보유를 이기지는 못했습니다. 주문을 내지 않으며 투자 판단의 책임은 이용자에게 있습니다.</div>';
+        '베이스 · 돌파는 VCP를 기계적으로 근사했고, 실적 조건은 판정에 넣지 않았습니다. ' + VALID[st.cur === 'USD' ? 'us' : 'kr'] +
+        ' 두 시장 모두 수익의 대부분은 −7% 손절과 50일선 이탈 청산(손실은 짧게, 이익은 길게)에서 나왔습니다. 주문을 내지 않으며 투자 판단의 책임은 이용자에게 있습니다.</div>';
     }
     view.code = st.code; view.last = Date.now();
     icons();

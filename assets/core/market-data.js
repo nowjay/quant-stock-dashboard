@@ -50,8 +50,11 @@ window.QT = window.QT || {};
 
   /* 공공데이터포털 금융위원회 시세 — items: 최근 거래일 종가, top: 스크리너 대상(시가총액 상위 — 사전 계산이 없을 때만)
      screen: 배포 때 전 종목을 미리 계산한 스크리너 기술 점수 (tools/build_screen.js → krx/screen.json, 스크리너를 켤 때 받음) */
+  /* 미국 주식(S&P500 · NASDAQ-100 · 대표 종목 + SPY · QQQ)도 같은 방식 — 배포 때 tools/build_us_daily.py 가 us/ 에 5년치 일봉을 만든다.
+     국내와 같은 items · loaded 등을 쓰고, 종목별 폴더(dirOf)와 출처('us')만 다르다. 사전 계산은 us/screen.json (usScreen) */
   const KRX = { dir:'', basDt:null, first:null, source:'', etf:false, count:0,
-                items:{}, top:{}, loaded:{}, failed:{}, pending:{}, lastT:{}, bundle:{},
+                items:{}, top:{}, loaded:{}, failed:{}, pending:{}, lastT:{}, bundle:{}, dirOf:{},
+                us:null, usDir:'', usScreen:null,
                 screen:null, screenState:'idle', screenP:null };
   const KRX_TOP = { stock:150, etf:40 };
 
@@ -339,13 +342,14 @@ window.QT = window.QT || {};
   function hasKrx(code){ return !!KRX.items[code]; }
   function isKrxTop(code){ return !!KRX.top[code]; }
   function needsDaily(code){ return !!KRX.items[code] && !KRX.loaded[code] && !KRX.failed[code]; }
+  function srcOf(code){ return KRX.dirOf[code] ? 'us' : 'krx'; }
   /** 종목별 공공데이터 일봉을 받아 둔다 — 이미 있거나 대상이 아니면 바로 끝남 */
   function ensureDaily(code){
     if (!needsDaily(code)) return Promise.resolve(false);
     if (KRX.pending[code]) return KRX.pending[code];
-    const p = jget(KRX.dir + 'd/' + encodeURIComponent(code) + '.json').then(function (rows) {
+    const p = jget((KRX.dirOf[code] || KRX.dir) + 'd/' + encodeURIComponent(code) + '.json').then(function (rows) {
       if (!Array.isArray(rows) || rows.length < 2) throw new Error('일봉 없음');
-      REAL_BARS[code] = rows; REAL_SRC[code] = 'krx';
+      REAL_BARS[code] = rows; REAL_SRC[code] = srcOf(code);
       KRX.loaded[code] = true;
       KRX.lastT[code] = rows[rows.length - 1][0];
       resetDaily(code);
@@ -355,7 +359,7 @@ window.QT = window.QT || {};
       return true;
     }).catch(function (e) {
       KRX.failed[code] = true;
-      console.warn('[QT] 공공데이터 일봉 없음', code, e.message);
+      console.warn('[QT] ' + (KRX.dirOf[code] ? '미국' : '공공데이터') + ' 일봉 없음', code, e.message);
       if (KRX.bundle[code] && !REAL_BARS[code]){           // 미뤄 둔 번들 일봉으로 대체
         REAL_BARS[code] = KRX.bundle[code]; REAL_SRC[code] = 'bundle'; resetDaily(code);
       }
@@ -383,7 +387,7 @@ window.QT = window.QT || {};
     if (LIVE_STATE[code]) LIVE_STATE[code].uncertain = false;
     const merged = mergeSnapshot(code, keep.concat(add), startedAt);
     REAL_BARS[code] = merged;
-    REAL_SRC[code] = add.length ? 'krx+' + (source || 'api') : 'krx';
+    REAL_SRC[code] = add.length ? srcOf(code) + '+' + (source || 'api') : srcOf(code);
     REVISIONS[code] = (REVISIONS[code] || 0) + 1;
     resetDaily(code);
     if (add.length) quoteFromBars(code, REAL_BARS[code]);
@@ -406,28 +410,51 @@ window.QT = window.QT || {};
     });
   }
   function krxMeta(){ return KRX.basDt ? { basDt:KRX.basDt, first:KRX.first, source:KRX.source, etf:KRX.etf, count:KRX.count } : null; }
+  /** 미국 일봉 목록(us/quotes.json) — 종목 마스터에 붙이고, 일봉은 종목을 열 때 us/d/<티커>.json 을 받는다 */
+  function applyUs(us, dir){
+    KRX.us = { basDt:us.basDt, first:us.first, source:us.source || '', count:us.count || 0 };
+    KRX.usDir = dir + 'us/';
+    Object.keys(us.items).forEach(function (code) {
+      const it = us.items[code];
+      if (!BY_CODE[code]) register({ c:code, n:it.n, m:it.m, t:it.t, cur:'USD' });
+      KRX.items[code] = it; KRX.dirOf[code] = KRX.usDir;
+      QUOTES[code] = { p:it.p, d:it.d, r:it.r, v:it.v };
+    });
+  }
+  function usMeta(){ return KRX.us; }
 
   /** 전 종목 스크리너 점수를 한 번만 받는다 — 상태: idle → loading → ready | none(파일 없음 · 기준일 불일치 · 실패) */
   function loadScreen(){
     if (KRX.screenP) return KRX.screenP;
-    if (!KRX.dir){ KRX.screenState = 'none'; return (KRX.screenP = Promise.resolve(false)); }
-    KRX.screenState = 'loading';
-    KRX.screenP = jget(KRX.dir + 'screen.json').then(function (s) {
-      /* 시세(quotes.json)와 다른 날의 점수는 쓰지 않는다 — 캐시에 남은 지난 파일 등 */
+    const jobs = [];
+    /* 시세(quotes.json)와 다른 날의 점수는 쓰지 않는다 — 캐시에 남은 지난 파일 등 */
+    if (KRX.dir) jobs.push(jget(KRX.dir + 'screen.json').then(function (s) {
       if (!s || !s.items || s.basDt !== KRX.basDt) throw new Error('기준일 불일치 (' + (s && s.basDt) + ' ≠ ' + KRX.basDt + ')');
-      KRX.screen = s; KRX.screenState = 'ready';
-      return true;
-    }).catch(function (e) {
-      KRX.screen = null; KRX.screenState = 'none';
-      console.warn('[QT] 스크리너 사전 계산 없음 — 시가총액 상위만 평가합니다', e.message);
-      return false;
+      KRX.screen = s; return true;
+    }).catch(function (e) { KRX.screen = null; console.warn('[QT] 국내 스크리너 사전 계산 없음 — 시가총액 상위만 평가합니다', e.message); return false; }));
+    if (KRX.us) jobs.push(jget(KRX.usDir + 'screen.json').then(function (s) {
+      if (!s || !s.items || s.basDt !== KRX.us.basDt) throw new Error('기준일 불일치 (' + (s && s.basDt) + ' ≠ ' + KRX.us.basDt + ')');
+      KRX.usScreen = s; return true;
+    }).catch(function (e) { KRX.usScreen = null; console.warn('[QT] 미국 스크리너 사전 계산 없음', e.message); return false; }));
+    if (!jobs.length){ KRX.screenState = 'none'; return (KRX.screenP = Promise.resolve(false)); }
+    KRX.screenState = 'loading';
+    KRX.screenP = Promise.all(jobs).then(function (r) {
+      const ok = r.some(Boolean);
+      KRX.screenState = ok ? 'ready' : 'none';
+      return ok;
     });
     return KRX.screenP;
   }
-  function screenOf(code){ return KRX.screen ? KRX.screen.items[code] || null : null; }
-  function screenMeta(){ return { state:KRX.screenState, basDt:KRX.screen ? KRX.screen.basDt : null, count:KRX.screen ? KRX.screen.count : 0 }; }
+  function screenOf(code){ const s = KRX.dirOf[code] ? KRX.usScreen : KRX.screen; return s ? s.items[code] || null : null; }
+  function screenMeta(){
+    return { state:KRX.screenState, basDt:KRX.screen ? KRX.screen.basDt : null, usBasDt:KRX.usScreen ? KRX.usScreen.basDt : null,
+             count:(KRX.screen ? KRX.screen.count : 0) + (KRX.usScreen ? KRX.usScreen.count : 0) };
+  }
   /** SEPA 상대강도 분위표 (국내 주식 전 종목, 기준일 basDt) — 없으면 null */
-  function screenRsq(){ return KRX.screen && KRX.screen.rsq ? { q:KRX.screen.rsq, basDt:KRX.screen.basDt, n:KRX.screen.rsN } : null; }
+  function screenRsq(cur){
+    const us = cur === 'USD', s = us ? KRX.usScreen : KRX.screen;
+    return s && s.rsq ? { q:s.rsq, basDt:s.basDt, n:s.rsN, label:us ? '미국 S&P500 · NASDAQ-100' : '국내 주식' } : null;
+  }
 
   /* 토스증권 실제 1분봉 — [{t,o,h,l,c,v}] 오래된 순 */
   function setMinutes(code, bars, source){
@@ -488,9 +515,10 @@ window.QT = window.QT || {};
     return Promise.all([
       jget(dir + 'symbols.json').catch(function () { return null; }),
       jget(dir + 'quotes.json').catch(function () { return null; }),
-      jget(dir + 'krx/quotes.json').catch(function () { return null; })   // 배포본에만 있음
+      jget(dir + 'krx/quotes.json').catch(function () { return null; }),  // 배포본에만 있음
+      jget(dir + 'us/quotes.json').catch(function () { return null; })    // 배포본에만 있음 (미국 5년 일봉)
     ]).then(function (res) {
-      const sym = res[0], q = res[1], kx = res[2];
+      const sym = res[0], q = res[1], kx = res[2], us = res[3];
       if (q && q.items) Object.keys(q.items).forEach(function (k) { QUOTES[k] = q.items[k]; });
       if (sym && sym.items && sym.items.length){
         sym.items.forEach(register);
@@ -500,6 +528,7 @@ window.QT = window.QT || {};
         META = { source:'seed', count:SEED.length, real:0 };
       }
       if (kx && kx.items){ applyKrx(kx, dir); META.krx = krxMeta(); META.count = UNIVERSE.length; }
+      if (us && us.items){ applyUs(us, dir); META.us = usMeta(); META.count = UNIVERSE.length; }
 
       jget(dir + 'history.json').then(function (h) {
         if (!h || !h.items) return;
@@ -539,7 +568,7 @@ window.QT = window.QT || {};
     applyTick:applyTick, snapshot:snapshot, lightQuote:lightQuote, isReal:isReal, hasData:hasData, onLate:onLate, barOpen:barOpen,
     setDaily:setDaily, realSource:realSource,
     hasKrx:hasKrx, isKrxTop:isKrxTop, needsDaily:needsDaily, ensureDaily:ensureDaily, ensureMany:ensureMany,
-    appendDaily:appendDaily, krxMeta:krxMeta, loadScreen:loadScreen, screenOf:screenOf, screenMeta:screenMeta, screenRsq:screenRsq, setMinutes:setMinutes, minuteSource:minuteSource,
+    appendDaily:appendDaily, krxMeta:krxMeta, loadScreen:loadScreen, screenOf:screenOf, screenMeta:screenMeta, screenRsq:screenRsq, usMeta:usMeta, setMinutes:setMinutes, minuteSource:minuteSource,
     meta: function (){ return META; }
   };
 })(window.QT);

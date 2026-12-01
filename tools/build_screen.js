@@ -2,8 +2,9 @@
 /* =============================================================
    build_screen.js — 스크리너용 전 종목 기술 점수 사전 계산 (배포 때 build_krx.py 다음에 실행)
 
-   node tools/build_screen.js                 assets/data/krx/ 의 일봉으로 krx/screen.json 을 만든다
-   node tools/build_screen.js --dir <폴더>     다른 krx 폴더 (검증용)
+   node tools/build_screen.js                 assets/data/krx/ → krx/screen.json, assets/data/us/ → us/screen.json (있는 쪽만)
+   node tools/build_screen.js --dir <폴더>     다른 국내(krx) 폴더만 (검증용)
+   node tools/build_screen.js --us-dir <폴더>  다른 미국(us) 폴더만 (검증용) — 미국 일봉은 tools/build_us_daily.py 가 만든다
 
    왜 미리 계산하나
      브라우저 스크리너가 전 종목을 평가하려면 종목마다 일봉 파일(약 20KB)을 받아야 한다 — 주식 · ETF 약 3,900개,
@@ -70,7 +71,7 @@ function scoreOne(QT, st, rows, rsq){
   return row;
 }
 
-function build(dir, now){
+function build(dir, now, cur){
   const quotes = JSON.parse(fs.readFileSync(path.join(dir, 'quotes.json'), 'utf8'));
   const QT = loadCore(ROOT);
   const items = {}, files = {};
@@ -91,7 +92,7 @@ function build(dir, now){
   const rsq = QT.Sepa.quantiles(raws);
   Object.keys(quotes.items).sort().forEach(function (code) {
     const it = quotes.items[code];
-    const st = { code:code, name:it.n, market:it.m, type:it.t, cur:'KRW' };
+    const st = { code:code, name:it.n, market:it.m, type:it.t, cur:cur || 'KRW' };
     const rows = rowsOf(code);
     delete files[code];
     if (!rows){ skipped++; return; }
@@ -106,28 +107,37 @@ function build(dir, now){
   return { updated:new Date(now).toISOString(), basDt:quotes.basDt, count:Object.keys(items).length, skipped:skipped, failed:failed, rsq:rsq, rsN:raws.length, items:items };
 }
 
-function main(){
-  const args = process.argv.slice(2), di = args.indexOf('--dir');
-  const dir = di >= 0 ? path.resolve(args[di + 1]) : path.join(ROOT, 'assets/data/krx');
+/** 한 시장 — quotes.json 이 없으면 건너뛰고(0), 계산 결과가 비면 실패(1) */
+function runOne(job){
+  const dir = job.dir, rel = path.relative(ROOT, dir) || dir;
   if (!fs.existsSync(path.join(dir, 'quotes.json'))){
-    console.log('::warning::' + path.relative(ROOT, dir) + '/quotes.json 이 없어 스크리너 사전 계산을 건너뜁니다 (스크리너는 시가총액 상위만 평가)');
+    console.log('::warning::' + rel + '/quotes.json 이 없어 ' + job.name + ' 스크리너 사전 계산을 건너뜁니다' + (job.cur === 'KRW' ? ' (스크리너는 시가총액 상위만 평가)' : ''));
     return 0;
   }
   const t0 = Date.now();
-  const out = build(dir, Date.now());
+  const out = build(dir, Date.now(), job.cur);
   const total = out.count + out.skipped + out.failed;
   if (!out.count){
-    console.log('::error::스크리너 사전 계산 결과가 비었습니다 (' + total + '종목 중 0)');
+    console.log('::error::' + job.name + ' 스크리너 사전 계산 결과가 비었습니다 (' + total + '종목 중 0)');
     return 1;
   }
   const file = path.join(dir, 'screen.json');
   fs.writeFileSync(file + '.tmp', JSON.stringify(out));
   fs.renameSync(file + '.tmp', file);
   const sepaN = Object.keys(out.items).filter(function (c) { return out.items[c].sp && /^(buy|setup|watch|extended|failed)$/.test(out.items[c].sp.k); }).length;
-  console.log('스크리너 사전 계산: 기준일 ' + out.basDt + ' · ' + out.count + '종목 (제외 ' + out.skipped + ' · 실패 ' + out.failed + ') · SEPA TT 통과 ' + sepaN + ' (RS 표본 ' + out.rsN + ') · ' +
+  console.log(job.name + ' 스크리너 사전 계산: 기준일 ' + out.basDt + ' · ' + out.count + '종목 (제외 ' + out.skipped + ' · 실패 ' + out.failed + ') · SEPA TT 통과 ' + sepaN + ' (RS 표본 ' + out.rsN + ') · ' +
     Math.round(fs.statSync(file).size / 1024) + 'KB · ' + ((Date.now() - t0) / 1000).toFixed(1) + '초');
-  if (out.failed) console.log('::warning::' + out.failed + '종목은 계산 중 오류가 나 스크리너에서 빠졌습니다');
+  if (out.failed) console.log('::warning::' + job.name + ' ' + out.failed + '종목은 계산 중 오류가 나 스크리너에서 빠졌습니다');
   return 0;
+}
+
+function main(){
+  const args = process.argv.slice(2), di = args.indexOf('--dir'), ui = args.indexOf('--us-dir');
+  const jobs = [];
+  if (di >= 0) jobs.push({ dir:path.resolve(args[di + 1]), cur:'KRW', name:'국내' });
+  if (ui >= 0) jobs.push({ dir:path.resolve(args[ui + 1]), cur:'USD', name:'미국' });
+  if (!jobs.length) jobs.push({ dir:path.join(ROOT, 'assets/data/krx'), cur:'KRW', name:'국내' }, { dir:path.join(ROOT, 'assets/data/us'), cur:'USD', name:'미국' });
+  return jobs.reduce(function (code, job) { return Math.max(code, runOne(job)); }, 0);
 }
 
 module.exports = { loadCore:loadCore, scoreOne:scoreOne, build:build };

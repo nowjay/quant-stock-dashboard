@@ -2,17 +2,20 @@
 /* =============================================================
    backtest_sepa.js — 앱 규칙과 SEPA(기술 조건)를 국내 과거 일봉으로 비교
 
-   node tools/backtest_sepa.js                  기본 설정으로 실행하고 결과 표를 출력 (수 분)
+   node tools/backtest_sepa.js                  국내 — 기본 설정으로 실행하고 결과 표를 출력 (약 30초)
+   node tools/backtest_sepa.js --market us      미국 — S&P500 · NASDAQ-100 5년 일봉 (tools/build_us_daily.py 가 만든 assets/data/us)
    node tools/backtest_sepa.js --json <파일>    결과를 JSON 으로도 저장
-   옵션  --min-value <억원>  유동성 하한, 20일 평균 거래대금 (기본 10)
+   옵션  --min-value <n>     유동성 하한, 20일 평균 거래대금 — 국내 억원(기본 10) · 미국 백만 달러(기본 20)
          --slots <n>         포트폴리오 최대 보유 종목 수 (기본 10)
-         --buy-cost <%>      매수 비용 (기본 0.05)   --sell-cost <%>  매도 비용·세금 (기본 0.25)
+         --buy-cost <%>      매수 비용 (기본 0.05)   --sell-cost <%>  매도 비용·세금 (기본 국내 0.25 · 미국 0.05)
          --mc <n>            무작위 선택 포트폴리오 반복 횟수 (기본 200, 0 이면 생략)
          --sample <규칙|청산> 그 조합의 표본 거래를 날짜·가격과 함께 출력 (예: TT|sepa, B65|app)
 
    데이터
      · assets/data/krx/d     공공데이터 일봉 (주식만 사용, ETF 제외). 현재 상장 종목만 있으므로 생존 편향이 있다
      · 지수 대용             KOSPI 종목 = KODEX 200(069500), KOSDAQ 종목 = KODEX 코스닥150(229200)
+                             미국: NASDAQ-100 종목 = QQQ, 그 밖(S&P500 · 대표 종목) = SPY
+     · 미국은 현재 S&P500 · NASDAQ-100 구성 종목만이라 지수 편입 생존 편향이 크다
      · 재무는 과거 시점 값이 없어 쓰지 않는다 — 앱 B 의 재무 50%, SEPA 의 실적 조건은 모두 빠진다
 
    비교하는 규칙 (신호는 그날 종가로 판정, 다음 날 시가에 매수)
@@ -39,15 +42,20 @@ const CORE = ['market-data', 'indicators', 'candles', 'scoring', 'position', 'pa
 
 const args = process.argv.slice(2);
 function opt(name, def){ const k = args.indexOf(name); return k >= 0 && args[k + 1] != null ? args[k + 1] : def; }
-const MIN_VALUE = +opt('--min-value', 10) * 1e8;
+const US = opt('--market', 'kr') === 'us';
+const DIR = US ? 'assets/data/us' : 'assets/data/krx';
+const MIN_VALUE = US ? +opt('--min-value', 20) * 1e6 : +opt('--min-value', 10) * 1e8;
 const SLOTS = +opt('--slots', 10);
-const BUY_COST = +opt('--buy-cost', 0.05) / 100, SELL_COST = +opt('--sell-cost', 0.25) / 100;
+const BUY_COST = +opt('--buy-cost', 0.05) / 100, SELL_COST = +opt('--sell-cost', US ? 0.05 : 0.25) / 100;
 const JSON_OUT = opt('--json', null);
 const MC = +opt('--mc', 200);                           // 무작위 선택 포트폴리오 반복 횟수
 const SAMPLE = opt('--sample', null);                   // 예: --sample TT|sepa  → 그 조합의 거래 몇 건을 날짜·가격과 함께 출력
 
 const LOOK = 252;                                       // 52주 고저 · RS 12개월
-const PROXY = { KOSPI:'069500', KOSDAQ:'229200' };
+/* 지수 대용 두 개 — A(대표 지수) · B(성장 · 중소형) 와 종목 → 지수 대용 매핑 */
+const PROXY = US ? { A:'SPY', B:'QQQ' } : { A:'069500', B:'229200' };
+const PROXY_NAME = US ? { A:'SPY (S&P500)', B:'QQQ (NASDAQ-100)' } : { A:'KODEX 200', B:'KODEX 코스닥150' };
+function proxyKey(market){ return US ? (market === 'NASDAQ100' ? 'B' : 'A') : (market === 'KOSDAQ' ? 'B' : 'A'); }
 const APP_EXIT = { stopK:2, takeK:3 };
 const SEPA_EXIT = { stop:0.07, beR:2 };                 // 'sepa10' 은 손절만 10% (미너비니가 말하는 최대 손실 폭)
 const BO = { base:30, depth:0.25, tight:10, tightMax:0.10, volLen:50, volK:1.4 };
@@ -73,12 +81,12 @@ const QT = loadCore(ROOT), I = QT.Indicators;
 const started = Date.now();
 
 /* ---------- 달력 · 지수 대용 ---------- */
-const calRows = readJson('assets/data/krx/d/' + PROXY.KOSPI + '.json');
+const calRows = readJson(DIR + '/d/' + PROXY.A + '.json');
 const CAL = calRows.map(function (r) { return ymd(r[0]); }), G = CAL.length;
 const calIdx = new Map(CAL.map(function (d, g) { return [d, g]; }));
 const proxy = {};
 Object.keys(PROXY).forEach(function (m) {
-  const rows = readJson('assets/data/krx/d/' + PROXY[m] + '.json'), O = nanArr(G), C = nanArr(G);
+  const rows = readJson(DIR + '/d/' + PROXY[m] + '.json'), O = nanArr(G), C = nanArr(G);
   rows.forEach(function (r) { const g = calIdx.get(ymd(r[0])); if (g != null){ O[g] = r[1]; C[g] = r[4]; } });
   const mk = { key:m, name:m + ' 대용', h:[] };
   for (let g = 0; g < G; g++) if (C[g] > 0) mk.h.push([CAL[g], C[g]]);
@@ -92,18 +100,18 @@ Object.keys(PROXY).forEach(function (m) {
 });
 
 /* ---------- 종목별 계산 ---------- */
-const quotes = readJson('assets/data/krx/quotes.json').items;
-const codes = Object.keys(quotes).filter(function (c) { const q = quotes[c]; return q.t === 'stock' && (q.m === 'KOSPI' || q.m === 'KOSDAQ'); }).sort();
+const quotes = readJson(DIR + '/quotes.json').items;
+const codes = Object.keys(quotes).filter(function (c) { const q = quotes[c]; return q.t === 'stock' && (US || q.m === 'KOSPI' || q.m === 'KOSDAQ'); }).sort();
 const stocks = [];
 let skippedShort = 0, gFirst = G;
 codes.forEach(function (code, n) {
-  const rows = readJson('assets/data/krx/d/' + code + '.json');
+  const rows = readJson(DIR + '/d/' + code + '.json');
   if (!rows) return;
   const raw = toBars(rows).filter(function (b) { return calIdx.has(ymd(b.t)); });
   if (raw.length < LOOK + 2){ skippedShort++; return; }
   const bars = raw, n0 = bars.length, ind = I.set(bars), c = bars.map(function (b) { return b.c; });
-  const ma150 = I.sma(c, 150), market = quotes[code].m, px = proxy[market];
-  const s = { code:code, name:quotes[code].n, market:market,
+  const ma150 = I.sma(c, 150), market = quotes[code].m, px = proxy[proxyKey(market)];
+  const s = { code:code, name:quotes[code].n, market:market, pk:proxyKey(market),
     O:nanArr(G), H:nanArr(G), L:nanArr(G), C:nanArr(G), MA50:nanArr(G), ATR:nanArr(G), VAL:nanArr(G),
     A:nanArr(G), B:nanArr(G), RSRAW:nanArr(G), RS:nanArr(G), TT7:new Uint8Array(G), BO:new Uint8Array(G), LIQ:new Uint8Array(G), QOK:new Uint8Array(G) };
   const gi = bars.map(function (b) { return calIdx.get(ymd(b.t)); });
@@ -173,7 +181,7 @@ const STRATS = {
 };
 function sigOn(key, s, g, gate){
   if (g < gFirst || !s.LIQ[g] || !s.QOK[g]) return false;
-  if (gate && proxy[s.market].blocked[g]) return false;
+  if (gate && proxy[s.pk].blocked[g]) return false;
   return !!STRATS[key].test(s, g);
 }
 
@@ -253,7 +261,7 @@ function tradeLevel(key, exitType, gate){
     g--;
     if (!out) out = { price:lastClose(p.s, G - 1), reason:'기간 종료' };
     trades.push({ code:p.s.code, name:p.s.name, market:p.s.market, ret:netRet(p.entry, out.price), days:g - p.entryG + 1, reason:out.reason,
-      signal:CAL[e.g], buy:CAL[p.entryG], sell:CAL[g], entry:p.entry, exit:out.price, stop0:p.exitType === 'app' ? p.entry - APP_EXIT.stopK * p.s.ATR[e.g] : p.entry * (1 - p.risk) });
+      signal:CAL[e.g], year:Math.floor(CAL[e.g] / 10000), buy:CAL[p.entryG], sell:CAL[g], entry:p.entry, exit:out.price, stop0:p.exitType === 'app' ? p.entry - APP_EXIT.stopK * p.s.ATR[e.g] : p.entry * (1 - p.risk) });
   });
   if (SAMPLE === key + '|' + exitType && gate){
     const step = Math.max(1, Math.floor(trades.length / 6));
@@ -268,7 +276,18 @@ function summarizeTrades(trades){
   trades.forEach(function (t) { reasons[t.reason] = (reasons[t.reason] || 0) + 1; });
   const gw = win.reduce(function (a, v) { return a + v; }, 0), gl = -loss.reduce(function (a, v) { return a + v; }, 0);
   return { n:r.length, mean:mean(r), se:sd(r) / Math.sqrt(r.length), median:median(r), win:win.length / r.length, avgWin:mean(win), avgLoss:mean(loss),
-    pf:gl > 0 ? gw / gl : null, days:mean(trades.map(function (t) { return t.days; })), kospi:trades.filter(function (t) { return t.market === 'KOSPI'; }).length / trades.length, reasons:reasons };
+    pf:gl > 0 ? gw / gl : null, days:mean(trades.map(function (t) { return t.days; })), kospi:trades.filter(function (t) { return t.market === 'KOSPI'; }).length / trades.length, reasons:reasons,
+    years:byYear(trades) };
+}
+/** 신호가 난 해별 거래 성적 — 국면에 따라 얼마나 달라지는가 */
+function byYear(trades){
+  const out = {};
+  trades.forEach(function (t) { if (t.year) (out[t.year] = out[t.year] || []).push(t.ret); });
+  Object.keys(out).forEach(function (y) {
+    const r = out[y];
+    out[y] = { n:r.length, mean:mean(r), win:r.filter(function (v) { return v > 0; }).length / r.length };
+  });
+  return out;
 }
 
 /* ---------- ③ 포트폴리오 (최대 SLOTS 종목, 같은 비중) ----------
@@ -409,8 +428,8 @@ function monteCarlo(key, exitType, gate, eqTotal, k200Total){
 /* ---------- 실행 ---------- */
 const result = {
   meta:{ from:CAL[gFirst], to:CAL[G - 1], days:G - gFirst, stocks:stocks.length, skippedShort:skippedShort, minValue:MIN_VALUE, slots:SLOTS, buyCost:BUY_COST, sellCost:SELL_COST, mc:MC,
-    blockedShare:{ KOSPI:mean(Array.from(proxy.KOSPI.blocked.slice(gFirst))), KOSDAQ:mean(Array.from(proxy.KOSDAQ.blocked.slice(gFirst))) }, atr:atrShare() },
-  overlap:overlap(), forward:{}, trade:{}, portfolio:{}, byValue:{}, mc:{}, bench:{ kospi200:benchProxy('KOSPI'), kosdaq150:benchProxy('KOSDAQ'), equal:benchEqual() }
+    market:US ? 'us' : 'kr', blockedShare:{ A:mean(Array.from(proxy.A.blocked.slice(gFirst))), B:mean(Array.from(proxy.B.blocked.slice(gFirst))) }, atr:atrShare() },
+  overlap:overlap(), forward:{}, trade:{}, portfolio:{}, byValue:{}, mc:{}, bench:{ idxA:benchProxy('A'), idxB:benchProxy('B'), equal:benchEqual() }
 };
 Object.keys(STRATS).forEach(function (k) { result.forward[k] = forward(events(k, true)); });
 const COMBOS = [
@@ -423,7 +442,7 @@ COMBOS.forEach(function (c) {
   result.trade[id] = tradeLevel(c[0], c[1], c[2]);
   result.portfolio[id] = portfolio(c[0], c[1], c[2], 'rank');
   result.byValue[id] = portfolio(c[0], c[1], c[2], 'value');
-  if (MC > 0) result.mc[id] = monteCarlo(c[0], c[1], c[2], result.bench.equal.total, result.bench.kospi200.total);
+  if (MC > 0) result.mc[id] = monteCarlo(c[0], c[1], c[2], result.bench.equal.total, result.bench.idxA.total);
   process.stderr.write('  ' + id + ' 완료 · ' + Math.round((Date.now() - started) / 1000) + '초\n');
 });
 result.meta.seconds = Math.round((Date.now() - started) / 1000);
@@ -435,7 +454,7 @@ function nm(id){ const c = id.split('|'); return STRATS[c[0]].label + ' / ' + EX
 function pline(p){ return pc(p.total) + ' ' + pc(p.cagr) + ' ' + pc(p.mdd) + ' ' + pc(p.vol) + ' ' + p.sharpe.toFixed(2); }
 const R = result;
 console.log('\n기간 ' + R.meta.from + ' ~ ' + R.meta.to + ' (' + R.meta.days + '거래일) · 주식 ' + R.meta.stocks + '종목 · 이력 부족 제외 ' + R.meta.skippedShort +
-  ' · 시장필터로 막힌 날 KOSPI ' + pc(R.meta.blockedShare.KOSPI) + ' KOSDAQ ' + pc(R.meta.blockedShare.KOSDAQ) +
+  ' · 시장필터로 막힌 날 ' + PROXY_NAME.A + ' ' + pc(R.meta.blockedShare.A) + ' · ' + PROXY_NAME.B + ' ' + pc(R.meta.blockedShare.B) +
   ' · ATR/가격 중앙 ' + pc(R.meta.atr.median, 2) + ' (사분위 ' + pc(R.meta.atr.p25, 2) + '~' + pc(R.meta.atr.p75, 2) + ')');
 console.log('\n[겹침] 하루 평균 B65 ' + R.overlap.b65PerDay.toFixed(1) + '종목 · TT ' + R.overlap.ttPerDay.toFixed(1) + '종목 · BO ' + R.overlap.boPerDay.toFixed(2) +
   ' | TT 중 B65 ' + pc(R.overlap.ttInB65) + ' · B65 중 TT ' + pc(R.overlap.b65InTT) + ' · BO 중 B65 ' + pc(R.overlap.b65InBO));
@@ -445,19 +464,24 @@ Object.keys(R.forward).forEach(function (k) {
   console.log('  ' + STRATS[k].label.padEnd(20) + String(f.n).padStart(6) + ' | ' + pc(a.mean) + ' ' + pc(a.median) + ' ' + pc(a.win, 0) + ' ' + pc(a.excess) + '±' + pc(a.excessSe) +
     ' | ' + pc(b.mean) + ' ' + pc(b.excess) + '±' + pc(b.excessSe));
 });
-console.log('\n[거래 단위] n · 평균(±SE) · 중앙 · 승률 · 평균익/평균손 · PF · 보유일 · KOSPI 비중');
+console.log('\n[거래 단위] n · 평균(±SE) · 중앙 · 승률 · 평균익/평균손 · PF · 보유일 · ' + (US ? '(지수 구분 없음)' : 'KOSPI 비중'));
 Object.keys(R.trade).forEach(function (id) {
   const t = R.trade[id];
   console.log('  ' + nm(id).padEnd(40) + String(t.n).padStart(6) + ' | ' + pc(t.mean, 2) + '±' + pc(t.se, 2) + ' ' + pc(t.median, 2) + ' ' + pc(t.win, 0) + ' ' + pc(t.avgWin) + '/' + pc(t.avgLoss) +
     ' ' + (t.pf ? t.pf.toFixed(2) : '—') + ' ' + t.days.toFixed(1) + '일 ' + pc(t.kospi, 0) + ' ' + JSON.stringify(t.reasons));
 });
+console.log('\n[신호 해별 거래 평균 (승률)] — 주요 조합');
+['B65|app|gate', 'B80|app|gate', 'TT|sepa|gate', 'TT|sepa10|gate', 'BO|sepa10|gate', 'BO|app|gate'].forEach(function (id) {
+  const y = R.trade[id] && R.trade[id].years; if (!y) return;
+  console.log('  ' + nm(id).padEnd(40) + Object.keys(y).sort().map(function (k) { return k + ' ' + pc(y[k].mean, 2) + '(' + pc(y[k].win, 0) + ', ' + y[k].n + ')'; }).join(' · '));
+});
 console.log('\n[포트폴리오 ' + SLOTS + '종목] 순위순 | 거래대금순 — 총수익 · 연환산 · MDD · 변동성 · 샤프');
 Object.keys(R.portfolio).forEach(function (id) { console.log('  ' + nm(id).padEnd(40) + pline(R.portfolio[id]) + ' | ' + pline(R.byValue[id])); });
-['kospi200', 'kosdaq150', 'equal'].forEach(function (k) {
-  console.log('  ' + ({ kospi200:'KODEX 200 보유', kosdaq150:'KODEX 코스닥150 보유', equal:'유동성 통과 종목 동일가중' })[k].padEnd(40) + pline(R.bench[k]));
+['idxA', 'idxB', 'equal'].forEach(function (k) {
+  console.log('  ' + ({ idxA:PROXY_NAME.A + ' 보유', idxB:PROXY_NAME.B + ' 보유', equal:'유동성 통과 종목 동일가중' })[k].padEnd(40) + pline(R.bench[k]));
 });
 if (MC > 0){
-  console.log('\n[무작위 선택 ' + MC + '회] 총수익 10%·50%·90% 분위 · MDD 중앙(나쁜 10%) · 샤프 중앙 · 플러스 비율 · 동일가중 초과 비율 · KODEX200 초과 비율');
+  console.log('\n[무작위 선택 ' + MC + '회] 총수익 10%·50%·90% 분위 · MDD 중앙(나쁜 10%) · 샤프 중앙 · 플러스 비율 · 동일가중 초과 비율 · ' + PROXY_NAME.A + ' 초과 비율');
   Object.keys(R.mc).forEach(function (id) {
     const m = R.mc[id];
     console.log('  ' + nm(id).padEnd(40) + pc(m.p10) + ' ' + pc(m.p50) + ' ' + pc(m.p90) + ' | ' + pc(m.mddP50) + '(' + pc(m.mddP10) + ') ' + m.sharpeP50.toFixed(2) + ' | ' + pc(m.positive, 0) + ' ' + pc(m.beatEqual, 0) + ' ' + pc(m.beatK200, 0));

@@ -13,4 +13,6 @@ __pycache__/
 
 # 공공데이터 일봉 — 배포 워크플로(pages.yml)가 매번 생성 (커밋하지 않음)
 assets/data/krx/
+# 미국 주식 일봉 5년치 — 배포 워크플로가 tools/build_us_daily.py 로 생성 (커밋하지 않음)
+assets/data/us/
 .cache/

@@ -203,7 +203,7 @@ window.QT = window.QT || {};
     /* 지수는 30초마다 움직이지만 점수를 바꾸는 것은 급락 여부뿐 — 그 여부가 바뀔 때만 다시 계산한다 */
     const mk = QT.Markets && QT.Markets.benchmark ? QT.Markets.benchmark(st) : null;
     const ms = mk ? QT.Scoring.marketAt(mk, null, true) : null;
-    let key = code + '|' + (price || 0) + '|' + real + '|' + open + '|' + (QT.Fund ? QT.Fund.meta().updated : '') + '|' + JSON.stringify(ms) + '|' + Math.floor(Date.now() / 10000) + '|' + M.revision(code) + '|' + (pre ? pre.t + ':' + pre.s : '') + '|' + (M.screenRsq && M.screenRsq() ? 'rsq' : '');
+    let key = code + '|' + (price || 0) + '|' + real + '|' + open + '|' + (QT.Fund ? QT.Fund.meta().updated : '') + '|' + JSON.stringify(ms) + '|' + Math.floor(Date.now() / 10000) + '|' + M.revision(code) + '|' + (pre ? pre.t + ':' + pre.s : '') + '|' + (M.screenRsq && M.screenRsq(st.cur) ? 'rsq' : '');
     let d = null;
     if (real){
       d = M.daily(code);
@@ -245,8 +245,8 @@ window.QT = window.QT || {};
     if (!SP || st.type === 'etf' || st.type === 'index' || (ql && ql.level === 'low')) return null;
     if (pre) return SP.fromRow(pre.sp);
     if (!d || !d.length) return null;
-    const rq = QT.Market.screenRsq ? QT.Market.screenRsq() : null, mk = QT.Markets && QT.Markets.benchmark ? QT.Markets.benchmark(st) : null;
-    const a = SP.analyze(open ? d.slice(0, -1) : d, st.cur === 'KRW' && rq ? { rsq:rq.q, rsBasDt:rq.basDt } : { bench:mk && mk.h });
+    const rq = QT.Market.screenRsq ? QT.Market.screenRsq(st.cur) : null, mk = QT.Markets && QT.Markets.benchmark ? QT.Markets.benchmark(st) : null;
+    const a = SP.analyze(open ? d.slice(0, -1) : d, rq ? { rsq:rq.q, rsBasDt:rq.basDt } : { bench:mk && mk.h });
     return a.key === 'na' ? null : a;
   }
   function invalidate(code){ if (code) delete cache[code]; else Object.keys(cache).forEach(function (k) { delete cache[k]; }); }

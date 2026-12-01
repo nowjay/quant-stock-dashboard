@@ -47,6 +47,8 @@ python3 -m http.server 8777    # 프로젝트 폴더에서 실행 후 http://loc
 ```
 GitHub Actions (pages.yml) ── 공공데이터 API ──▶ .cache/krx/<날짜>.json (actions/cache, 새 날짜만 추가)
                            └─ tools/build_krx.py ─▶ assets/data/krx/quotes.json · d/<코드>.json (종목당 약 20KB)
+                           └─ tools/build_us_daily.py ─▶ assets/data/us/quotes.json · d/<티커>.json (미국 S&P500 · NASDAQ-100 · 대표 종목 + SPY · QQQ, 5년치, 종목당 약 60KB)
+                              nasdaq.com ──▶ .cache/us/<티커>.json (actions/cache, 다음 배포부터 마지막 날짜 근처만 받음)
                            └─ tools/build_screen.js ─▶ assets/data/krx/screen.json (스크리너용 전 종목 기술 점수 · SEPA 판정 · RS 분위표)
                            └─ 사이트 전체와 함께 GitHub Pages 에 배포
 브라우저 ── 종목을 열 때 d/<코드>.json 만 받음 ── (토스 연결 시) 이후 거래일 · 실시간 체결 · 1분봉을 토스 프록시에서
@@ -432,6 +434,7 @@ node tools/verify_ta.js            # 계산 검증 — 지표를 참조 구현�
 node tools/verify_ta.js --report   # + 과거 데이터로 실제 적중률 측정 (등급별 수익률 · 도달확률 보정 · 신뢰도 판정 분포 · 시장 급락 상태별 성적 · 손절/익절선 도달 · 캔들/추세추종 신호별 수익률)
 node tools/verify_import.js        # 잔고 가져오기 — 구분자 · 열 제목 찾기 · 간단 입력 · 엑셀/HTML/EUC-KR 파일 (가짜 잔고로 검증)
 python3 tools/verify_krx.py        # 공공데이터 수집기 — 정상 수집 · API 실패 시 받아 둔 날짜로 만들기 (네트워크 없이 가짜 응답으로 검증)
+python3 tools/verify_us.py         # 미국 5년 일봉 수집기 — 처음 받기 · 이어 받기 · 분할 시 다시 받기 · 실패 시 캐시 유지 (가짜 응답)
 ```
 2026-10 측정(국내 시가총액 상위 150 + 번들 미국 종목, 약 1년): 지표 계산은 참조 구현과 일치합니다.
 종합 점수 등급은 10거래일 뒤 수익률과 **통계적으로 유의한 관계가 없었습니다** — 등급은 '현재 추세 상태'의 요약이지
@@ -547,8 +550,9 @@ Base·Bull은 항상 현재가 위이며, 현재가 아래 목표는 추세가 �
 
 - **Trend Template 8개**: 주가 > 150 · 200일선, 150일선 > 200일선, 200일선이 1개월 전보다 높음, 50일선 > 150 · 200일선, 주가 > 50일선,
   52주 저가 × 1.3 이상, 52주 고가 × 0.75 이상, 상대강도(RS) 70 이상
-- **RS**: 63 · 126 · 189 · 252거래일 수익률을 40 · 20 · 20 · 20%로 가중한 값의 국내 주식 전 종목 백분위(1~99). 배포 때 `build_screen.js`가 분위표를 만들고,
-  분위표가 없거나 해외 종목이면 소속 지수보다 강한지로 대신합니다
+- **RS**: 63 · 126 · 189 · 252거래일 수익률을 40 · 20 · 20 · 20%로 가중한 값의 백분위(1~99). 배포 때 `build_screen.js`가 분위표를 만듭니다 —
+  국내는 국내 주식 전 종목(약 2,700), 미국은 S&P500 · NASDAQ-100 구성 종목(약 520, 5년 일봉 `build_us_daily.py`) 대비입니다.
+  분위표가 없으면 소속 지수보다 강한지로 대신합니다
 - **매수 시점 (VCP 근사)**: 직전 30거래일 고점을 피봇으로, 깊이 25% 이하 · 최근 10일 변동폭 10% 이하를 좁은 베이스로 보고,
   종가가 피봇을 넘고 거래량이 50일 평균의 1.4배 이상이면 돌파로 봅니다. 피봇 ~ +5%가 매수 구간입니다
 - **판정**: `매수 시점` · `돌파 대기` · `관찰` · `추격 금지` · `돌파 실패` · `RS 확인 필요` · `조건 미충족` · `판단 불가`(마감 일봉 253개 미만)
@@ -601,6 +605,7 @@ tools/server/setup.sh          클라우드 서버에 프록시 + HTTPS(Caddy) �
 assets/data/*.json             수집된 종목·시세·일봉·일정 데이터
 assets/data/krx/               공공데이터 일봉 (배포 때 생성 · 커밋하지 않음)
 tools/build_krx.py             공공데이터포털 금융위원회_주식시세정보 수집 · 수정주가 계산
+tools/build_us_daily.py        미국 S&P500 · NASDAQ-100 · 대표 종목 + SPY · QQQ 일봉 5년치 (nasdaq.com · 배포 때 생성 · 캐시로 이어 받기)
 tools/build_screen.js          스크리너용 전 종목 기술 점수 · SEPA 판정 · RS 분위표 사전 계산 (assets/core 를 node 로 실행 · 배포 때 생성)
 tools/backtest_sepa.js         SEPA(기술 조건)와 앱 규칙 과거 일봉 비교 → SEPA_비교_백테스트.md
 tools/build_*.py               데이터 수집 스크립트
@@ -638,3 +643,6 @@ legacy/terminal-dark.html      초기 다크 터미널 버전
 - 스크리너 분석 기준에 `SEPA`를 추가했습니다. 국내 전 종목은 배포 때 계산한 판정을 쓰고, 종목을 열면 받은 일봉으로 다시 계산합니다.
 - 홈 최상단에 `내 관심종목 한눈에`를 추가했습니다 — 관심종목 · 보유 종목의 등락과 AI 분석 의견 · 종합 매수 신호 · SEPA · 내 포지션을 한 표로 봅니다.
 - SEPA는 마크 미너비니의 방법을 단순 규칙으로 근사한 참고 판정이며 성과를 보장하지 않습니다. VCP 모양 · 실적 · 촉매 판단은 사람의 확인이 필요합니다.
+- 미국 S&P500 · NASDAQ-100 구성 종목(약 520개)과 SPY · QQQ의 **일봉 5년치**를 배포 때 받아(`tools/build_us_daily.py`) 미국 종목도 국내처럼
+  종목을 열 때 받은 일봉으로 분석합니다(차트 배지 `미국 일봉 (5년)`). SEPA 상대강도는 이 약 520종목 대비 백분위로 매기고, 미국 종목도 SEPA 스크리너에 들어갑니다.
+  미국 5년 과거 검증은 `node tools/backtest_sepa.js --market us` 입니다.

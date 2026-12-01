@@ -562,6 +562,18 @@ check('스크리너 사전 계산 스크립트 — 파일 생성 · 짧은 일�
     assert.deepStrictEqual([out.rsq, out.rsN], [null, 1]);
     assert.ok(out.items['000001'].sp && /^(rs|avoid)$/.test(out.items['000001'].sp.k) && out.items['000001'].sp.r == null, JSON.stringify(out.items['000001'].sp));
     assert.strictEqual(out.items['000003'].sp, undefined);
+    /* 미국 폴더(--us-dir)만 따로 — us/screen.json 을 만들고 국내 폴더는 건드리지 않는다 */
+    const ud = path.join(tmp, 'us');
+    fs.mkdirSync(path.join(ud, 'd'), { recursive:true });
+    fs.writeFileSync(path.join(ud, 'quotes.json'), JSON.stringify({ basDt:'2026-01-02', items:{ AAA:{ n:'표본', m:'S&P500', t:'stock', p:1, d:0, r:0, v:1 }, SPY:{ n:'SPY', m:'S&P500 ETF', t:'etf', p:1, d:0, r:0, v:1 } } }));
+    fs.writeFileSync(path.join(ud, 'd', 'AAA.json'), JSON.stringify(rows));
+    fs.writeFileSync(path.join(ud, 'd', 'SPY.json'), JSON.stringify(rows));
+    const before = fs.statSync(path.join(dir, 'screen.json')).mtimeMs;
+    r = cp.spawnSync(process.execPath, [path.join(__dirname, 'build_screen.js'), '--us-dir', ud], { encoding:'utf8' });
+    assert.ok(r.status === 0 && /미국 스크리너 사전 계산/.test(r.stdout), r.stdout + r.stderr);
+    const us = JSON.parse(fs.readFileSync(path.join(ud, 'screen.json'), 'utf8'));
+    assert.deepStrictEqual([us.count, !!us.items.AAA.sp, us.items.SPY.sp], [2, true, undefined]);
+    assert.strictEqual(fs.statSync(path.join(dir, 'screen.json')).mtimeMs, before);
   } finally { fs.rmSync(tmp, { recursive:true, force:true }); }
 });
 console.log(process.exitCode ? '계산 검증 실패' : '계산 검증 통과 (' + passed + '개 항목)');
