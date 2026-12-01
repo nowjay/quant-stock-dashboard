@@ -109,9 +109,11 @@ window.QT = window.QT || {};
     /* ④ 피봇 저항선 돌파 (전일 고가 · 저가 · 종가 기준) */
     const pv = bars[i - 1], P = (pv.h + pv.l + pv.c) / 3;
     const piv = { P:P, R1:2 * P - pv.l, S1:2 * P - pv.h, R2:P + (pv.h - pv.l), S2:P - (pv.h - pv.l) };
-    const pivPts = p >= piv.R2 ? 25 : p >= piv.R1 ? 21 : p >= piv.P ? 14 : p >= piv.S1 ? 7 : 2;
-    const pivNote = p >= piv.R2 ? '2차 저항(R2) 돌파' : p >= piv.R1 ? '1차 저항(R1) 돌파' : p >= piv.P ? '피봇(P) 위 · R1 미돌파' : p >= piv.S1 ? '피봇 아래 · 1차 지지(S1) 위' : '1차 지지(S1) 이탈';
-    if (p >= piv.R1) tag('#피봇저항돌파', 7);
+    /* 전일 고가 = 저가면 P = R1 = R2 = S1 이라 그대로 두면 보합만으로 만점이 된다 — 피봇 위 · 아래만 본다 */
+    const flat = !(pv.h > pv.l);
+    const pivPts = flat ? (p >= P ? 14 : 7) : p >= piv.R2 ? 25 : p >= piv.R1 ? 21 : p >= piv.P ? 14 : p >= piv.S1 ? 7 : 2;
+    const pivNote = flat ? '전일 고저폭 0 — 피봇(P) ' + (p >= P ? '위' : '아래') + '만 판단' : p >= piv.R2 ? '2차 저항(R2) 돌파' : p >= piv.R1 ? '1차 저항(R1) 돌파' : p >= piv.P ? '피봇(P) 위 · R1 미돌파' : p >= piv.S1 ? '피봇 아래 · 1차 지지(S1) 위' : '1차 지지(S1) 이탈';
+    if (!flat && p >= piv.R1) tag('#피봇저항돌파', 7);
     let hi20 = -Infinity;
     for (let k = Math.max(0, i - 20); k < i; k++) if (bars[k].h > hi20) hi20 = bars[k].h;
     if (p > hi20) tag('#20일신고가', 6);
@@ -171,6 +173,7 @@ window.QT = window.QT || {};
       if (!market || QT.Scoring.dayOf(now - 5 * 86400000) > market.day) reasons.push('시장 지수 확인 필요');
       else {
         if (market.historyGap) reasons.push('시장 지수 이력 공백');
+        if (market.short) reasons.push('시장 지수 이력 부족');
         if (market.risk) reasons.push('시장 급락 중');
         if (market.downtrend) reasons.push('시장 지속 하락 중');
         if (realtime && (!market.timestamp || now - market.timestamp > 120000)) reasons.push('시장 지수가 2분 이상 지연됨');

@@ -6,6 +6,7 @@ window.QT = window.QT || {};
   const RULE = { stop:2, take:3, min:0.5, max:10, step:0.5 };   // 기본 배수 · 조정 범위
   const BUY = 18;                                               // 종합 의견 '매수' 하한 (scoring.js verdictOf)
   const NEAR = 0.5;                                             // 선까지 이 ATR 이내면 '근접'
+  const GAP = 1;                                                // 추가 수량은 손절선보다 이 ATR 만큼 낮게 팔리는 경우까지 예산에 넣는다 (검증 전 기본값)
   const ACTIONS = {
     cut:  { label:'매도 · 손절', tone:'cut' },
     take: { label:'매도 · 익절', tone:'take' },
@@ -24,7 +25,7 @@ window.QT = window.QT || {};
     const take = item.avg + mult(rule && rule.take, RULE.take) * atr;
     if (!(stop > 0)) return false;
     if (item.protection) return false;
-    item.protection = { stop:stop, take:take, atr:atr, startedAt:now || Date.now(), breach:null };
+    item.protection = { stop:stop, take:take, atr:atr, avg:item.avg, startedAt:now || Date.now(), breach:null };
     return true;
   }
 
@@ -88,14 +89,28 @@ window.QT = window.QT || {};
     const kS = mult(p.rule && p.rule.stop, RULE.stop), kT = mult(p.rule && p.rule.take, RULE.take);
     const stop = p.protection ? p.protection.stop : avg - kS * atr, take = p.protection ? p.protection.take : avg + kT * atr;
     if (!(stop > 0) || !(take > stop)) return null;
-    const existingRisk = p.qty > 0 ? Math.max(0, avg - stop) * p.qty : Infinity;
-    const perShareRisk = price - stop;
-    const addQty = p.riskBudget > existingRisk && p.cash > 0 && perShareRisk > 0
-      ? Math.max(0, Math.min(Math.floor((p.riskBudget - existingRisk) / perShareRisk), Math.floor(p.cash / price))) : 0;
+    const qty = p.qty > 0 ? p.qty : 0, budget = p.riskBudget > 0 ? p.riskBudget : null;
+    /* 계획손실 두 가지 — 손절선에 정확히 팔렸을 때(stopLoss)와 손절선보다 GAP ATR 낮게 팔렸을 때(stress).
+       추가 수량은 stress 기준으로 기존 물량과 추가 물량의 손실을 함께 예산 안에 넣는다.
+       손절선 바로 위에서도 1주당 위험이 GAP ATR 이상이라 수량이 급격히 커지지 않는다 */
+    const stress = stop - GAP * atr;
+    const sizeAt = function (exit) {
+      const existing = qty ? Math.max(0, avg - exit) * qty : Infinity, per = price - exit;
+      return budget > existing && p.cash > 0 && price > stop && per > 0
+        ? Math.max(0, Math.min(Math.floor((budget - existing) / per), Math.floor(p.cash / price))) : 0;
+    };
+    const addQty = sizeAt(stress), addQtyAtStop = sizeAt(stop);
+    /* 기존 물량만으로 예산을 넘는지 — 평단 기준(손절 시 평단 대비 손실)으로 비교한다 */
+    const stopLoss = qty ? Math.max(0, avg - stop) * qty : null, stressLoss = qty ? Math.max(0, avg - stress) * qty : null;
+    const giveBack = qty ? (price - stop) * qty : null;                      // 지금 평가액에서 손절선까지 되돌려줄 금액
+    const over = budget && stopLoss != null && stopLoss > budget
+      ? { amount:stopLoss - budget, fitQty:avg > stop ? Math.floor(budget / (avg - stop)) : null } : null;
+    /* ETF 는 신규 매수 판정(Signal.entry)에서 시장 조건을 보지 않는다. 비교 지수가 없는 ETF 는 여기서도 막지 않는다 */
+    const marketOk = p.market ? !p.market.risk && !p.market.downtrend : !!p.etf;
     /* 추가 매수 조건 — 손절선과 익절선 사이에 있을 때만 의미가 있다 */
     const conds = [
       { key:'trend',  ok:fin(p.score) && p.score >= BUY },
-      { key:'market', ok:!!p.market && !p.market.risk && !p.market.downtrend },
+      { key:'market', ok:marketOk },
       { key:'data', ok:!!p.entry && p.entry.allowed },
       { key:'budget', ok:addQty > 0 },
       { key:'room',   ok:take - price >= price - stop }
@@ -103,7 +118,8 @@ window.QT = window.QT || {};
     const action = (p.protection && p.protection.breach) || price <= stop ? 'cut' : price >= take ? 'take' : conds.every(function (c) { return c.ok; }) ? 'add' : 'hold';
     const inside = action === 'add' || action === 'hold';
     return {
-      addQty:addQty, breach:p.protection && p.protection.breach, action:action, label:ACTIONS[action].label, tone:ACTIONS[action].tone,
+      addQty:addQty, addQtyAtStop:addQtyAtStop, gap:GAP, stress:stress, loss:{ stop:stopLoss, stress:stressLoss, giveBack:giveBack }, over:over,
+      startedAt:p.protection ? p.protection.startedAt : null, basisAvg:p.protection && fin(p.protection.avg) ? p.protection.avg : null, breach:p.protection && p.protection.breach, action:action, label:ACTIONS[action].label, tone:ACTIONS[action].tone,
       avg:avg, price:price, atr:atr, atrPct:atr / price * 100, rule:{ stop:kS, take:kT },
       pnl:(price / avg - 1) * 100, pnlAtr:(price - avg) / atr, amount:p.qty > 0 ? (price - avg) * p.qty : null, qty:p.qty > 0 ? p.qty : null,
       stop:{ v:stop, pctAvg:(stop / avg - 1) * 100, pct:(stop / price - 1) * 100 },
@@ -113,5 +129,13 @@ window.QT = window.QT || {};
     };
   }
 
-  QT.Position = { protect:protect, observe:observe, observeBars:observeBars, tighten:tighten, valid:valid, judge:judge, mult:mult, RULE:RULE, ACTIONS:ACTIONS };
+  /* 평단가가 바뀐 포지션 — 손절 이탈 기록이 있는 보호선은 지난 포지션의 것으로 보고 지운다(전량 매도 후 재매수 · 손절 뒤 새 진입).
+     이탈 기록이 없으면 기존 보호선을 그대로 둔다(분할 매수로 평단이 바뀐 경우). 지웠으면 true */
+  function rebase(item, prevAvg){
+    if (!item || !item.protection || !item.protection.breach || !(prevAvg > 0) || Math.abs(item.avg - prevAvg) < 1e-9) return false;
+    delete item.protection;
+    return true;
+  }
+
+  QT.Position = { protect:protect, rebase:rebase, GAP:GAP, observe:observe, observeBars:observeBars, tighten:tighten, valid:valid, judge:judge, mult:mult, RULE:RULE, ACTIONS:ACTIONS };
 })(window.QT);

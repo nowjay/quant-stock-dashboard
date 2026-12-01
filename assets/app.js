@@ -885,9 +885,10 @@
     const permission = QT.Signal.entry(st, daily, d.market);
     if (a.quality.level === 'low') permission.allowed = false;
     return PN.judge({ avg:it.avg, qty:it.qty, price:d.price, atr:it.protection.atr, score:d.open ? QT.Scoring.at(daily, d.ind, daily.length - 2).score : d.score, market:d.market, rule:pos.rule,
-      protection:it.protection, entry:permission, riskBudget:it.riskBudget, cash:it.cash });
+      protection:it.protection, entry:permission, etf:st.type === 'etf', riskBudget:it.riskBudget, cash:it.cash });
   }
   /* 실시간 체결로 잡은 이탈은 시각까지, 마감 일봉 저가로 잡은 이탈은 거래일과 저가만 (장중 시각 · 순서는 모름) */
+  function ymdDot(t){ const d = new Date(t); return d.getFullYear() + '.' + pad2(d.getMonth() + 1) + '.' + pad2(d.getDate()); }
   function breachText(b, cur){
     if (!b.daily) return price(b.price, cur) + ' · ' + hhmmss(b.ts);
     const d = new Date(b.ts);
@@ -934,7 +935,8 @@
       const say = j.action === 'cut' ? '저장한 손절선 이탈을 확인했습니다. 실제 매도·체결 여부를 확인하세요.'
         : j.action === 'take' ? '현재가가 저장한 <b>익절선</b> 위입니다.'
         : (j.action === 'add' ? '손절선과 익절선 사이이고 추가 매수 조건을 모두 충족합니다.' : '손절선과 익절선 사이입니다.') +
-          (j.near === 'stop' ? ' <b>손절선까지 ' + pct1(j.stop.pct) + '</b> 남았습니다.' : j.near === 'take' ? ' <b>익절선까지 ' + pct1(j.take.pct) + '</b> 남았습니다.' : '');
+          (j.near === 'stop' ? ' <b>손절선까지 ' + pct1(j.stop.pct) + '</b> 남았습니다.' : j.near === 'take' ? ' <b>익절선까지 ' + pct1(j.take.pct) + '</b> 남았습니다.' : '') +
+          (j.over ? ' <b class="down">손절 시 계획손실이 이 종목 예산보다 ' + price(j.over.amount, cur) + ' 큽니다</b>' + (j.over.fitQty != null ? ' — 지금 보호선으로 예산 안에 드는 수량은 ' + j.over.fitQty.toLocaleString('ko-KR') + '주입니다.' : '.') : '');
       const mark = Math.max(0, Math.min(100, j.pos * 100)), av = j.avgPos * 100;
       /* 선을 이미 지났으면 '현재가에서 +5%' 가 아니라 얼마나 지났는지로 쓴다 */
       const gap = function (line, word) { return '현재가가 ' + Math.abs((j.price / line.v - 1) * 100).toFixed(1) + '% ' + word; };
@@ -942,9 +944,9 @@
       const takeNote = j.action === 'take' ? gap(j.take, '위') : '현재가에서 ' + pct1(j.take.pct);
       const condText = {
         trend:'종합 의견이 매수 이상 <span class="muted">(지금 ' + d.verdict + ')</span>',
-        market:'시장 급락·지속 하락이 없고 지수 확인됨',
+        market:d.market ? '시장 급락·지속 하락이 없고 지수 확인됨' : st.type === 'etf' ? 'ETF · 비교 지수 없음 (신규 매수 판정과 같이 시장 조건 제외)' : '시장 지수 확인 필요',
         data:'시세와 시장 데이터 확인 <span class="muted">' + QT.Signal.entry(st, M.daily(st.code), d.market).reasons.join(' · ') + '</span>',
-        budget:'보유 위험·현금 한도 충족 · 추가 가능 ' + j.addQty + '주 (비용 전)',
+        budget:'보유 위험·현금 한도 충족 · 추가 가능 ' + j.addQty + '주 <span class="muted">(손절선보다 ' + j.gap + ' ATR 낮게 팔리는 경우까지 예산에 넣은 수량 · 손절선 체결 가정 시 ' + j.addQtyAtStop + '주 · 비용 전)</span>',
         room:'익절선까지 남은 폭이 손절선까지보다 큼 <span class="muted">(' + pct1(j.take.pct) + ' 대 ' + pct1(j.stop.pct) + ')</span>'
       };
       html = '<div class="pn-head"><span class="pchip ' + j.tone + '">' + j.label + '</span><p>' + say + tip('pos') + '</p></div>' +
@@ -960,13 +962,17 @@
           '<div><span>손절선</span><b class="num">' + (j.stop.v > 0 ? price(j.stop.v, cur) : '—') + '</b><small class="num">평단 ' + pct1(j.stop.pctAvg) + ' · ' + stopNote + '</small></div>' +
           '<div><span>익절선</span><b class="num">' + price(j.take.v, cur) + '</b><small class="num">평단 ' + pct1(j.take.pctAvg) + ' · ' + takeNote + '</small></div>' +
         '</div>' +
+        (j.loss.stop != null ? '<p class="sum-note">손절선에서 팔면 평단 대비 <b class="num">' + price(j.loss.stop, cur) + '</b> 손실' +
+          (j.loss.giveBack > 0 ? ' · 지금 평가액 대비 <b class="num">' + price(j.loss.giveBack, cur) + '</b> 감소' : '') +
+          ' · 손절선보다 ' + j.gap + ' ATR 낮게 팔리면 평단 대비 <b class="num">' + price(j.loss.stress, cur) + '</b> 손실' +
+          (it.riskBudget ? ' (이 종목 예산 ' + price(it.riskBudget, cur) + ', 평단 대비 손실로 비교)' : '') + '. 비용 · 세금 별도.</p>' : '') +
         '<div class="pn-tech"><span>기술 등급</span><em class="vchip sm ' + d.tone + '">' + d.verdict + '</em><span class="num">종합 점수 ' + (d.score > 0 ? '+' : '') + d.score + '</span>' +
           (d.market && d.market.risk ? '<span class="pn-warn">시장 급락 중 · ' + mktText(d.market) + '</span>' : '') +
           (t ? '<span class="muted">차트 손절가 ' + price(t.short.stop.v, cur) + '에서 팔면 평단 대비 ' + pct1((t.short.stop.v / j.avg - 1) * 100) + '</span>' : '') + '</div>' +
         (inside ? '<div class="checks"><div class="checks-hd"><b>추가 매수 조건</b><span>' + j.conds.filter(function (c) { return c.ok; }).length + ' / ' + j.conds.length + ' 충족</span></div>' +
           j.conds.map(function (c) { return '<div class="ck ' + (c.ok ? 'on' : 'off') + '"><i data-lucide="' + (c.ok ? 'check' : 'x') + '"></i><span>' + condText[c.key] + '</span></div>'; }).join('') + '</div>' : '') +
         posCtl() +
-        '<p class="sum-note">ATR(14) ' + price(j.atr, cur) + ' · 현재가의 ' + j.atrPct.toFixed(1) + '%. 처음 확인한 확정 ATR로 고정한 값이라 이후 변동성이 달라져도 두 선은 움직이지 않습니다(손절 배수를 줄이면 손절선만 올라감). 이탈은 실시간 체결과 마감 일봉 저가로 확인합니다. 입력한 평단가로 계산한 참고 정보이며 투자 권유가 아닙니다.</p>';
+        '<p class="sum-note">' + (j.startedAt ? '보호선 기준 ' + ymdDot(j.startedAt) + ' 처음 확인' + (j.basisAvg != null && Math.abs(j.basisAvg - j.avg) > 1e-9 ? ' · 당시 평단 ' + price(j.basisAvg, cur) + '(지금 평단과 다름)' : '') + ' · ' : '') + 'ATR(14) ' + price(j.atr, cur) + ' · 현재가의 ' + j.atrPct.toFixed(1) + '%. 처음 확인한 확정 ATR로 고정한 값이라 이후 변동성이 달라져도 두 선은 움직이지 않습니다(손절 배수를 줄이면 손절선만 올라감). 이탈은 실시간 체결과 마감 일봉 저가로 확인합니다. 입력한 평단가로 계산한 참고 정보이며 투자 권유가 아닙니다.</p>';
     }
     $('#posn-sub').textContent = '평단가 기준' + (a ? ' · ' + basisText(st) : '');
     if (html !== posShown){ el.innerHTML = html; posShown = html; }
@@ -1831,6 +1837,7 @@
     const previous = pos.items[state.code] || {};
     pos.items[state.code] = Object.assign({}, previous, { avg:avg, qty:qty,
       riskBudget:numIn($('#posn-risk').value), cash:numIn($('#posn-cash').value) });
+    if (PN.rebase(pos.items[state.code], previous.avg)) toast('손절 이탈 기록이 있던 보호선을 지우고 새 평단가로 다시 긋습니다');
     subscribeAll();
     savePos(); posEdit = null; refreshPosition();
   });
@@ -1864,14 +1871,19 @@
     /** @param list [{code, avg, qty}]  @param opt { watch: 관심종목에도 추가, replace: 목록에 없는 기존 평단가 삭제 } */
     apply:function (list, opt) {
       const keep = {};
-      list.forEach(function (x) { pos.items[x.code] = Object.assign({}, pos.items[x.code], { avg:x.avg, qty:x.qty || null }); keep[x.code] = true; });
+      let rebased = 0;
+      list.forEach(function (x) {
+        const prev = pos.items[x.code];
+        pos.items[x.code] = Object.assign({}, prev, { avg:x.avg, qty:x.qty || null }); keep[x.code] = true;
+        if (prev && PN.rebase(pos.items[x.code], prev.avg)) rebased++;
+      });
       let removed = 0, added = 0;
       if (opt.replace) Object.keys(pos.items).forEach(function (c) { if (!keep[c]){ delete pos.items[c]; removed++; } });
       savePos();
       if (opt.watch) list.forEach(function (x) { if (!inWL(x.code)){ state.watchlist.push(x.code); added++; } });
       if (added){ saveWL(); renderList(); subscribeAll(); syncStar(); }
       subscribeAll(); posEdit = null; refreshPosition();
-      toast(list.length + '종목의 평단가를 저장했습니다' + (removed ? ' · ' + removed + '종목 삭제' : '') + (added ? ' · 관심종목 ' + added + '개 추가' : ''));
+      toast(list.length + '종목의 평단가를 저장했습니다' + (removed ? ' · ' + removed + '종목 삭제' : '') + (added ? ' · 관심종목 ' + added + '개 추가' : '') + (rebased ? ' · 이탈 기록이 있던 ' + rebased + '종목은 보호선을 새로 긋습니다' : ''));
     }
   });
   $('#combo-strip').addEventListener('click', function () {

@@ -80,7 +80,9 @@ window.QT = window.QT || {};
     const r20 = k >= 20 && h[k - 20][1] > 0 ? pct(h[k][1], h[k - 20][1]) : null;
     const average = function (end, count) { return h.slice(end - count + 1, end + 1).reduce(function (sum, row) { return sum + row[1]; }, 0) / count; };
     const downtrend = (r20 != null && r20 <= -5) || (k >= 64 && h[k][1] < average(k, 60) && average(k, 20) < average(k - 5, 20));
-    return { key:mk.key, name:mk.name, day:h[k][0], timestamp:mk.timestamp || null, historyGap:historyGap, r20:r20, downtrend:downtrend, d1:d1, d3:d3, risk:byDay || by3, by: byDay && by3 ? 'both' : byDay ? 'day' : by3 ? 'd3' : null };
+    /* 지속 하락의 장기 조건(60일 평균)까지 계산하려면 65개가 필요하다. 모자라면 '확인 못 함' 으로 따로 알린다 */
+    const short = k < 64;
+    return { key:mk.key, name:mk.name, day:h[k][0], timestamp:mk.timestamp || null, historyGap:historyGap, short:short, r20:r20, downtrend:downtrend, d1:d1, d3:d3, risk:byDay || by3, by: byDay && by3 ? 'both' : byDay ? 'day' : by3 ? 'd3' : null };
   }
 
   /** 과매수/과매도 오실레이터: 추세장에서는 방향 확인, 횡보장에서는 되돌림 신호 */
@@ -152,7 +154,8 @@ window.QT = window.QT || {};
     }
     if (fin(ma50) && fin(ind.sma50[i - 20])) add('trend', 'slope', '50일선 기울기', pct(ma50, ind.sma50[i - 20]) / 4, pct(ma50, ind.sma50[i - 20]));
     const m = ind.macd[i], ms = ind.macdSignal[i], h = ind.macdHist[i], hp = ind.macdHist[i - 1];
-    if (fin(m) && fin(ms)) add('trend', 'macd', 'MACD', (m > ms ? 0.6 : -0.6) + (fin(h) && fin(hp) ? (h > hp ? 0.4 : -0.4) : 0), m - ms);
+    /* 같으면 0 — 변화가 없는 상태를 최대 약세로 보지 않는다 */
+    if (fin(m) && fin(ms)) add('trend', 'macd', 'MACD', 0.6 * Math.sign(m - ms) + (fin(h) && fin(hp) ? 0.4 * Math.sign(h - hp) : 0), m - ms);
     if (fin(adx)) add('trend', 'adx', 'ADX · DMI', dir * trendStr, adx);
 
     /* ---- 모멘텀 ---- */
@@ -182,7 +185,7 @@ window.QT = window.QT || {};
     });
     let raw = 0, ws = 0;
     Object.keys(w).forEach(function (k) { if (cats[k] != null){ raw += w[k] * cats[k]; ws += w[k]; } });
-    const base = ws ? clamp(Math.round(raw / ws * 125), -100, 100) : 0;
+    const base = ws ? clamp(rnd(raw / ws * 125), -100, 100) : 0;           // 0 기준 대칭 반올림 (+17.5 → 18, −17.5 → −18)
 
     /* ---- 신호 가감 (캔들 · 추세추종) ---- */
     const sg = signals(bars, ind, i, opts);
