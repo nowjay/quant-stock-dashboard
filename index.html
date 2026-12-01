@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gothic+A1:wght@400;500;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="assets/css/app.css?v=20261014a">
+<link rel="stylesheet" href="assets/css/app.css?v=20261201a">
 </head>
 <body data-view="home">
 <script>/* 마지막으로 본 화면을 먼저 적용해 깜빡임을 막는다 (app.js 의 VIEW_KEY) */
@@ -76,7 +76,7 @@
         </div>
         <div class="scr-grp"><span>분석 기준</span>
           <div class="seg2" id="scr-basis" role="group" aria-label="분석 기준">
-            <button data-v="tech">기술적</button><button data-v="fund">재무 가치</button><button data-v="combo">종합</button>
+            <button data-v="tech">기술적</button><button data-v="fund">재무 가치</button><button data-v="combo">종합</button><button data-v="sepa">SEPA</button>
           </div>
         </div>
         <p class="scr-help">종합 = 기술 50% + 재무 50% · 80점↑ 강력 매수 · 65점↑ 매수</p>
@@ -108,6 +108,7 @@
 
   <!-- ==================== 홈 대시보드 ==================== -->
   <section class="home" id="home" aria-label="홈 대시보드">
+    <section class="card wb-card" id="wb" aria-label="내 관심종목 한눈에"></section>
     <header class="h-hero">
       <div class="h-hd"><h1>오늘의 시장</h1><span id="h-date"></span></div>
       <p class="h-brief" id="h-brief">시장 데이터를 불러오는 중…</p>
@@ -248,6 +249,7 @@
     <nav class="pane-tabs card" id="side-tabs">
       <button data-panel="analysis" class="on"><i data-lucide="brain-circuit"></i>AI 분석</button>
       <button data-panel="value"><i data-lucide="gem"></i>가치분석</button>
+      <button data-panel="sepa"><i data-lucide="mountain"></i>SEPA</button>
       <button data-panel="macro"><i data-lucide="globe"></i><span class="pt-l">글로벌 매크로</span><span class="pt-s">매크로</span></button>
     </nav>
 
@@ -331,6 +333,8 @@
     </div>
 
     <div id="panel-value" class="panel-group" hidden aria-label="가치분석 (펀더멘털)"></div>
+
+    <div id="panel-sepa" class="panel-group" hidden aria-label="SEPA 분석 (마크 미너비니 방식)"></div>
 
     <div id="panel-macro" class="panel-group" hidden>
       <section class="card mc-hero" id="mc-hero" aria-live="polite"></section>
@@ -500,7 +504,7 @@
 <script src="assets/core/search.js?v=20261014a"></script>
 <script src="assets/core/events.js?v=20261014a"></script>
 <script src="assets/core/markets.js?v=20261120a"></script>
-<script src="assets/core/market-data.js?v=20261120a"></script>
+<script src="assets/core/market-data.js?v=20261201a"></script>
 <script src="assets/core/indicators.js?v=20261014a"></script>
 <script src="assets/core/candles.js?v=20261014a"></script>
 <script src="assets/core/scoring.js?v=20261120a"></script>
@@ -511,7 +515,8 @@
 <script src="assets/core/analysis.js?v=20261120a"></script>
 <script src="assets/core/backtest.js?v=20261014a"></script>
 <script src="assets/core/fundamentals.js?v=20261120a"></script>
-<script src="assets/core/signal.js?v=20261120a"></script>
+<script src="assets/core/sepa.js?v=20261201a"></script>
+<script src="assets/core/signal.js?v=20261201a"></script>
 <script src="assets/core/news.js?v=20261014a"></script>
 <script src="assets/feed/mock.js?v=20261014a"></script>
 <script src="assets/feed/kis.js?v=20261014a"></script>
@@ -519,9 +524,11 @@
 <script src="assets/feed/index.js?v=20261120a"></script>
 <script src="assets/home.js?v=20261014a"></script>
 <script src="assets/value.js?v=20261120a"></script>
-<script src="assets/screener.js?v=20261120a"></script>
+<script src="assets/sepa-view.js?v=20261201a"></script>
+<script src="assets/watchboard.js?v=20261201a"></script>
+<script src="assets/screener.js?v=20261201a"></script>
 <script src="assets/importer.js?v=20261014a"></script>
 <script src="assets/learn.js?v=20261014a"></script>
-<script src="assets/app.js?v=20261120a"></script>
+<script src="assets/app.js?v=20261201a"></script>
 </body>
 </html>

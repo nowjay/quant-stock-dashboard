@@ -22,6 +22,7 @@ window.QT = window.QT || {};
   function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
 
   const MARKET_CAP = 79;                               // 시장 급락 때의 상한 — 강력 매수(80) 바로 아래
+  const STALE = 5 * 86400000;                          // 마지막 일봉이 이보다 오래되면 판단 보류 (analysis.js quality 와 같은 기준)
   const GRADES = [
     { min:80, key:'sbuy',  label:'강력 매수' },
     { min:65, key:'buy',   label:'매수' },
@@ -151,14 +152,16 @@ window.QT = window.QT || {};
              market:t ? t.market : null, capped:!!t && (t.marketCut > 0 || total !== own) };
   }
 
-  /** 신규 위험을 늘릴 수 있는지 평가. 점수와 매매 허용 여부를 함께 표시한다. */
-  function entry(st, bars, market, now){
+  /** 신규 위험을 늘릴 수 있는지 평가. 점수와 매매 허용 여부를 함께 표시한다.
+   *  @param pre  일봉을 아직 받지 않은 종목의 사전 계산 행 (Market.screenOf) — 서버에서 실제 일봉으로 계산했으므로 마지막 봉 시각(t)으로 대신 판단 */
+  function entry(st, bars, market, now, pre){
     now = now || Date.now();
     const M = QT.Market, reasons = [], last = bars && bars[bars.length - 1];
+    const lastT = last ? last.t : pre ? pre.t : null;
     const live = M.liveState && M.liveState(st.code), feed = QT.Feed;
     const realtime = feed && feed.getConfig().provider !== 'static';
-    if (!last || !M.isReal(st.code)) reasons.push('실제 일봉 없음');
-    else if (now - last.t > 5 * 86400000) reasons.push('일봉이 5일 이상 지연됨');
+    if (!lastT || !(M.isReal(st.code) || (pre && !last))) reasons.push('실제 일봉 없음');
+    else if (now - lastT > STALE) reasons.push('일봉이 5일 이상 지연됨');
     if (bars && bars.length && QT.Analysis.quality(bars, { real:M.isReal(st.code), now:now, stock:st.type !== 'index' }).level === 'low') reasons.push('일봉 품질 확인 필요');
     if (live && live.mode === 'mock') reasons.push('모의 시세');
     if (realtime && (!live || now - live.ts > 30000 || live.ts > now + 5000 || now - live.receivedAt > 30000)) reasons.push('종목 시세 수신 확인 필요');
@@ -176,17 +179,31 @@ window.QT = window.QT || {};
     return { allowed:reasons.length === 0, reasons:reasons };
   }
 
-  /* ---------------- 스크리너 평가 (종목별 캐시) ---------------- */
+  /**
+   * 사전 계산 행(tools/build_screen.js)을 tech() 결과 모양으로 — 스크리너가 쓰는 값만 채운다.
+   * 서버는 시장 상태 없이 원점수(raw)만 저장했으므로, 시장 급락 상한은 tech() 와 같은 규칙으로 여기서 적용한다
+   */
+  function preTech(pre, mkt){
+    const risk = !!(mkt && mkt.risk), raw = pre.s, score = risk ? Math.min(raw, MARKET_CAP) : raw;
+    const tags = (pre.tg || []).map(function (text) { return { text:text, w:0, tone:'good' }; });
+    if (risk) tags.push({ text:'#시장급락', w:10, tone:'bad' });
+    return { score:score, raw:raw, marketCut:raw - score, market:mkt || null, tags:tags, pre:true, t:pre.t };
+  }
+
+  /* ---------------- 스크리너 평가 (종목별 캐시) ----------------
+     일봉을 받은 종목은 받은 일봉으로 직접 계산하고, 아직 받지 않은 국내 종목은 배포 때 같은 코드로 미리 계산한 점수를 쓴다.
+     사전 계산 점수는 공공데이터 마지막 거래일 종가 기준 — 종목을 열어 일봉을 받으면 그때부터 직접 계산으로 바뀐다 */
   const cache = {};
   function evaluate(code){
     const M = QT.Market, st = M.BY_CODE[code];
     if (!st) return null;
     const q = M.lightQuote(code), price = q && q.price;
     const real = M.isReal(code), open = real && M.barOpen(code, '1D');
+    const pre = !real && M.screenOf ? M.screenOf(code) : null;
     /* 지수는 30초마다 움직이지만 점수를 바꾸는 것은 급락 여부뿐 — 그 여부가 바뀔 때만 다시 계산한다 */
     const mk = QT.Markets && QT.Markets.benchmark ? QT.Markets.benchmark(st) : null;
     const ms = mk ? QT.Scoring.marketAt(mk, null, true) : null;
-    let key = code + '|' + (price || 0) + '|' + real + '|' + open + '|' + (QT.Fund ? QT.Fund.meta().updated : '') + '|' + JSON.stringify(ms) + '|' + Math.floor(Date.now() / 10000) + '|' + M.revision(code);
+    let key = code + '|' + (price || 0) + '|' + real + '|' + open + '|' + (QT.Fund ? QT.Fund.meta().updated : '') + '|' + JSON.stringify(ms) + '|' + Math.floor(Date.now() / 10000) + '|' + M.revision(code) + '|' + (pre ? pre.t + ':' + pre.s : '') + '|' + (M.screenRsq && M.screenRsq(st.cur) ? 'rsq' : '');
     let d = null;
     if (real){
       d = M.daily(code);
@@ -197,7 +214,15 @@ window.QT = window.QT || {};
 
     /* 거래정지 · 무거래 등으로 지표가 성립하지 않는 종목은 기술 점수를 내지 않는다 (추천 목록에서 빠짐) */
     let t = null, tgt = null;
-    const ql = real && d && d.length ? QT.Analysis.quality(d, { real:true, now:Date.now(), stock:st.type !== 'index' }) : null;
+    let ql = real && d && d.length ? QT.Analysis.quality(d, { real:true, now:Date.now(), stock:st.type !== 'index' }) : null;
+    if (pre){
+      /* 서버가 거른 품질(low 는 행이 없음)에, 보는 시점의 '5일 이상 지연'만 더한다 — 직접 계산 때의 quality(now) 와 같은 결과 */
+      ql = { level:Date.now() - pre.t > STALE ? 'low' : pre.q, pre:true };
+      if (ql.level !== 'low'){
+        t = preTech(pre, ms);
+        if (fin(pre.g)) tgt = { v:null, pct:pre.g };          // 상승 여력(%)만 — 목표가 자체는 종목을 열면 계산
+      }
+    }
     if (real && d && d.length >= 60 && ql.level !== 'low'){
       try {
         const confirmed = open ? d.slice(0, -1) : d;
@@ -208,13 +233,23 @@ window.QT = window.QT || {};
       } catch (e) { console.warn('[QT] 스크리너 기술 분석 실패', code, e); }
     }
     const f = QT.Fund && price ? QT.Fund.analyze(code, price) : null;
-    const v = { code:code, st:st, price:price, rate:q ? q.rate : 0, real:real, tech:t, fund:f, target:tgt, quality:ql, combo:combine(t, f) };
-    v.entry = entry(st, d, ms);
+    const v = { code:code, st:st, price:price, rate:q ? q.rate : 0, real:real, tech:t, fund:f, target:tgt, quality:ql, combo:combine(t, f), sepa:sepaOf(st, d, open, ql, pre) };
+    v.entry = entry(st, d, ms, null, pre);
     if (ql && ql.level === 'low') { v.entry.allowed = false; v.entry.reasons.push('일봉 품질 확인 필요'); }
     cache[code] = { key:key, v:v };
     return v;
   }
+  /** SEPA 판정 — 일봉을 받은 국내 · 해외 주식은 마감 일봉으로 직접, 아직 안 받은 국내 주식은 사전 계산 행으로 (ETF 제외) */
+  function sepaOf(st, d, open, ql, pre){
+    const SP = QT.Sepa;
+    if (!SP || st.type === 'etf' || st.type === 'index' || (ql && ql.level === 'low')) return null;
+    if (pre) return SP.fromRow(pre.sp);
+    if (!d || !d.length) return null;
+    const rq = QT.Market.screenRsq ? QT.Market.screenRsq(st.cur) : null, mk = QT.Markets && QT.Markets.benchmark ? QT.Markets.benchmark(st) : null;
+    const a = SP.analyze(open ? d.slice(0, -1) : d, rq ? { rsq:rq.q, rsBasDt:rq.basDt } : { bench:mk && mk.h });
+    return a.key === 'na' ? null : a;
+  }
   function invalidate(code){ if (code) delete cache[code]; else Object.keys(cache).forEach(function (k) { delete cache[k]; }); }
 
-  QT.Signal = { tech:tech, combine:combine, grade:grade, GRADES:GRADES, MARKET_CAP:MARKET_CAP, entry:entry, evaluate:evaluate, invalidate:invalidate };
+  QT.Signal = { tech:tech, preTech:preTech, combine:combine, grade:grade, GRADES:GRADES, MARKET_CAP:MARKET_CAP, entry:entry, evaluate:evaluate, invalidate:invalidate };
 })(window.QT);

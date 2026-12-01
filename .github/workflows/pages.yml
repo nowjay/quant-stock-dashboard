@@ -3,6 +3,8 @@
 #   · 종목별 일봉 파일은 커밋하지 않습니다 — 매일 수천 개 파일을 다시 쓰면 저장소가 계속 불어나기 때문.
 #     받은 날짜별 원본은 actions/cache(.cache/krx)에 보관해 다음 배포 때 새 날짜만 받습니다.
 #   · 서비스키: 저장소 Settings → Secrets → Actions 의 DATA_GO_KR_KEY (없으면 번들 데이터만으로 배포)
+#   · 미국 주식(S&P500 · NASDAQ-100 · 대표 종목 + SPY · QQQ)은 nasdaq.com 일봉 5년치를 같은 방식으로 assets/data/us/ 에 만든다
+#     (원본은 actions/cache 의 .cache/us — 다음 배포부터는 마지막 날짜 근처만 받는다)
 #   · Pages 소스가 'GitHub Actions' 여야 합니다 (Settings → Pages → Build and deployment → Source).
 #   · 실행 시점: main 푸시 · build-data 수집 직후 · 평일 공공데이터 게시(전 영업일 시세, 오후 1시 이후) 뒤 · 수동
 name: pages
@@ -35,7 +37,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       # build-data 가 방금 커밋한 데이터까지 포함하도록 항상 main 최신으로
       - uses: actions/checkout@v4
@@ -65,6 +67,29 @@ jobs:
         # · 새로 받은 날짜가 있으면 changed=true 를 남긴다 → 그때만 캐시 저장 (실패 · 취소로 끝나도 저장)
         run: python3 tools/build_krx.py
 
+      - name: 미국 일봉 캐시 복원
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/us
+          key: us-${{ github.run_id }}
+          restore-keys: us-
+
+      # SEPA 의 1년 상대강도(RS 백분위) · 52주 고저 · 200일선과 과거 검증에 쓰는 미국 5년치 일봉 (tools/build_us_daily.py)
+      # 처음에는 20분 안팎, 캐시가 있으면 몇 분. 네트워크 시간 상한(--budget 1200초)을 넘기면 받은 만큼만으로 만들고, 캐시에 남겨 다음 배포가 이어 받는다.
+      # 실패해도 배포는 계속한다 — 이 폴더가 없으면 미국 종목은 번들 일봉(history.json)으로 동작
+      - name: 미국 일봉 생성
+        id: us
+        continue-on-error: true
+        timeout-minutes: 30
+        run: python3 tools/build_us_daily.py --budget 1200
+
+      # 스크리너가 일봉 파일 수천 개를 받지 않고 전 종목을 평가하도록, 같은 채점 코드(assets/core)를 node 로 돌려
+      # krx/screen.json 하나로 만든다 (약 10초). 미국도 us/screen.json 으로 (SEPA · RS 분위표 포함)
+      # 실패해도 배포는 계속한다 — 이 파일이 없으면 스크리너는 시가총액 상위만 평가
+      - name: 스크리너 전 종목 점수 사전 계산
+        continue-on-error: true
+        run: node tools/build_screen.js
+
       - name: 공공데이터 캐시 저장
         if: always() && steps.krx.outputs.changed == 'true'
         uses: actions/cache/save@v4
@@ -72,12 +97,20 @@ jobs:
           path: .cache/krx
           key: krx-${{ github.run_id }}-${{ github.run_attempt }}
 
+      - name: 미국 일봉 캐시 저장
+        if: always() && steps.us.outputs.changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/us
+          key: us-${{ github.run_id }}-${{ github.run_attempt }}
+
       - name: 사이트 묶기
         run: |
           mkdir -p _site
           rsync -a --exclude '.git' --exclude '.github' --exclude '.cache' --exclude '_site' ./ _site/
           du -sh _site _site/assets/data 2>/dev/null
           ls _site/assets/data/krx/d 2>/dev/null | wc -l | xargs echo "공공데이터 일봉 파일:"
+          ls _site/assets/data/us/d 2>/dev/null | wc -l | xargs echo "미국 일봉 파일:"
 
       - uses: actions/upload-pages-artifact@v3
         with:
