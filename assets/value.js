@@ -66,11 +66,14 @@ window.QT = window.QT || {};
     if (c.total != null) head = badge(c.grade) + '<div class="sg-score"><b class="num">' + c.total + '</b><span>/ 100</span></div>';
     else head = badge(one ? one[2] : null) + '<div class="sg-score"><b class="num">' + (one ? one[1] : '—') + '</b><span>/ 100' + (one ? ' · ' + one[3] : '') + '</span></div>';
     const up = fa && fa.fv && fin(fa.fv.upside) ? fa.fv.upside : null;
+    /* 종합이 매수 이상인데 한쪽이 매도권(45 미만)이면 따로 알린다 (예: 기술 29 · 재무 100 → 65 매수) */
+    const split = c.total != null && c.total >= 65 ? [techPts < 45 ? '기술 점수가 ' + techPts + '점(' + c.techGrade.label + ')' : '', fundPts < 45 ? '재무 점수가 ' + fundPts + '점(' + c.fundGrade.label + ')' : ''].filter(Boolean).join(', ') + (techPts < 45 || fundPts < 45 ? '입니다' : '') : '';
     return '<div class="card-hd"><i data-lucide="radar"></i><h2>종합 매수 신호</h2><span class="sub">기술 50% + 재무 50%' + ctx.tip('signal') + '</span></div>' +
       (!entry.allowed ? '<p class="sg-mk">신규 매수 보류 · ' + entry.reasons.join(' · ') + '</p>' : '') +
       '<div class="sg">' +
         '<div class="sg-top">' + head + '</div>' +
         scaleBar(shown) +
+        (split ? '<p class="sg-mk">종합은 ' + c.grade.label + '이지만 ' + split + ' — 한쪽 점수만 높아 평균이 올라간 경우입니다. 두 점수를 함께 확인하세요.</p>' : '') +
         (c.capped ? '<p class="sg-mk">시장 급락 중(' + mkLine(c.market) + ')에는 강력 매수를 내지 않습니다 — ' +
           [t.marketCut ? '기술 ' + techTxt(c) : '', c.total !== c.own ? '종합 ' + c.own + '→' + c.total : ''].filter(Boolean).join(' · ') + '점으로 제한했습니다.' + ctx.tip('market') + '</p>' : '') +
         '<div class="sg-duo">' +
@@ -79,7 +82,8 @@ window.QT = window.QT || {};
               (t.marketCut ? '<div class="pt pen"><span class="pt-n">시장 급락 상한</span><span></span><b class="num down">−' + t.marketCut + '</b><small class="pt-note">' + mkLine(t.market) + ' — 강력 매수를 내지 않습니다</small></div>' : ''))
                : '<p class="muted sm">실제 일봉이 부족해 계산하지 않았습니다.</p>') + '</div>' +
           '<div class="sg-half"><div class="sg-h"><span>재무 점수</span>' + badge(c.fundGrade, fundPts, true) + '</div>' +
-            (fa ? (fa.score == null ? '<p class="muted sm">재무 필수 항목 ' + fa.scoring.coverage + '/4 확인 · 종합 판단 보류</p>' : '') + partRows(fa.scoring.parts, fa.scoring.penalty ? '<div class="pt pen"><span class="pt-n">재무 위험 감점</span><span></span><b class="num down">−' + fa.scoring.penalty + '</b><small class="pt-note">' + fa.scoring.penaltyNote + '</small></div>' : '')
+            (fa ? (fa.score == null ? '<p class="muted sm">재무 필수 항목 ' + fa.scoring.coverage + '/4 확인 · 종합 판단 보류</p>' : '') + partRows(fa.scoring.parts, fa.scoring.penalty ? '<div class="pt pen"><span class="pt-n">재무 위험 감점</span><span></span><b class="num down">−' + fa.scoring.penalty + '</b><small class="pt-note">' + fa.scoring.penaltyNote + '</small></div>'
+                : fa.scoring.healthUnknown ? '<div class="pt pen"><span class="pt-n">재무 건전성</span><span></span><b class="num">미확인</b><small class="pt-note">부채·이자보상 자료가 없어 감점 여부를 판단하지 못했습니다 — 위험이 확인된 기업보다 점수가 높게 나올 수 있습니다</small></div>' : '')
                : '<p class="muted sm">재무 데이터가 수집되지 않은 종목입니다' + (st.type === 'etf' ? ' (ETF)' : '') + '.</p>') + '</div>' +
         '</div>' +
         (tags.length ? '<div class="vtags">' + tagChips(tags.filter(function (x) { return x.tone === 'good'; }), 5) + tagChips(tags.filter(function (x) { return x.tone === 'bad'; }), 3) + '</div>' : '') +

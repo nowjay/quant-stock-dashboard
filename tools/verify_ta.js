@@ -265,7 +265,8 @@ check('포지션 보호선 고정 · 최초 이탈 유지 · 손실 예산', fun
   assert.strictEqual(item.protection.stop, 94000);
   const input = { avg:item.avg, qty:item.qty, price:100000, atr:5000, score:30, market:{ risk:false }, protection:item.protection, entry:{ allowed:true }, riskBudget:120000, cash:500000 };
   let j = P.judge(input);
-  assert.strictEqual(j.action, 'add'); assert.strictEqual(j.addQty, 5);
+  assert.strictEqual(j.action, 'add'); assert.strictEqual(j.addQty, 3); assert.strictEqual(j.addQtyAtStop, 5);
+  assert.strictEqual(j.loss.stop, 60000); assert.strictEqual(j.loss.stress, 90000); assert.strictEqual(j.over, null);
   assert.strictEqual(P.judge(Object.assign({}, input, { cash:null })).action, 'hold');
   assert.strictEqual(P.judge(Object.assign({}, input, { market:null })).action, 'hold');
   assert.strictEqual(P.judge(Object.assign({}, input, { market:{ risk:false, downtrend:true } })).action, 'hold');
@@ -274,6 +275,52 @@ check('포지션 보호선 고정 · 최초 이탈 유지 · 손실 예산', fun
   assert.strictEqual(P.observe(item, { price:95000, ts:now + 301 }), false);
   assert.strictEqual(P.judge(Object.assign({}, input, { price:95000 })).action, 'cut');
   assert.strictEqual(P.judge({ avg:100, price:100, atr:100 }), null);
+});
+check('포지션 추가 수량 — 손절선 근처에서도 급증하지 않음 · 예산 초과 · ETF 시장 조건 · 재진입', function () {
+  const P = QT.Position, prot = { stop:9000, take:11500, atr:500, startedAt:0, breach:null };
+  const base = { avg:10000, qty:100, atr:500, score:30, market:{ risk:false }, protection:prot, entry:{ allowed:true }, riskBudget:160000, cash:1000000 };
+  /* 검토서 예시: 손절선 체결 가정이면 9,100원에서 100주(손절선까지 100원)였다. 1 ATR 갭(8,500원)까지 넣으면 */
+  const near = P.judge(Object.assign({}, base, { price:9100 }));
+  assert.strictEqual(near.addQtyAtStop, 109);                                   // 손절선 기준은 현금 한도까지 커진다
+  assert.strictEqual(near.addQty, 16);                                          // (160,000 − 150,000) / 600
+  [10000, 9500, 9100].forEach(function (price) {
+    const j = P.judge(Object.assign({}, base, { price:price }));
+    assert.ok((j.loss.stress) + j.addQty * (price - j.stress) <= base.riskBudget, '갭 손실이 예산을 넘음 ' + price);
+  });
+  assert.strictEqual(P.judge(Object.assign({}, base, { price:9100, riskBudget:110000 })).addQty, 0);   // 기존 물량의 갭 손실이 예산 초과 → 0
+  const over = P.judge(Object.assign({}, base, { price:9500, riskBudget:50000 }));
+  assert.deepStrictEqual([over.action, over.over.amount, over.over.fitQty], ['hold', 50000, 50]);
+  assert.strictEqual(over.loss.giveBack, 50000);                                // 지금 평가액에서 손절선까지
+  assert.strictEqual(P.judge(Object.assign({}, base, { price:10000, market:null })).conds[1].ok, false);
+  assert.strictEqual(P.judge(Object.assign({}, base, { price:10000, market:null, etf:true })).conds[1].ok, true);
+  assert.strictEqual(P.judge(Object.assign({}, base, { price:10000, market:{ risk:true }, etf:true })).conds[1].ok, false);
+  const kept = { avg:9500, protection:{ stop:9000, take:11500, atr:500, breach:null } };
+  assert.strictEqual(P.rebase(kept, 10000), false); assert.ok(kept.protection);   // 이탈 기록 없음 → 분할 매수로 보고 유지
+  const gone = { avg:9500, protection:{ stop:9000, take:11500, atr:500, breach:{ price:8900, ts:1 } } };
+  assert.strictEqual(P.rebase(gone, 9500), false);
+  assert.ok(P.rebase(gone, 10000)); assert.strictEqual(gone.protection, undefined);
+  const item = { avg:100 }; P.protect(item, 5, null, 1); assert.strictEqual(item.protection.avg, 100);
+});
+check('피봇 무변동 · MACD 동일값 · 시장 지수 이력 부족', function () {
+  const cut = sample.slice(0, 260).map(function (b) { return Object.assign({}, b); }), n = cut.length;
+  const x = cut[n - 2].c;
+  cut[n - 2] = Object.assign({}, cut[n - 2], { o:x, h:x, l:x, c:x });
+  cut[n - 1] = Object.assign({}, cut[n - 1], { o:x, h:x, l:x, c:x });
+  const t = QT.Signal.tech(cut, QT.Indicators.set(cut));
+  const pv = t.parts.filter(function (q) { return q.key === 'pivot'; })[0];
+  assert.strictEqual(pv.pts, 14);                                               // 보합만으로 25점(R2 돌파)이 되지 않는다
+  assert.ok(!t.tags.some(function (q) { return q.text === '#피봇저항돌파'; }));
+  /* MACD 가 시그널과 같고 히스토그램도 같으면 0 */
+  const ind = QT.Indicators.set(sample), i = sample.length - 1, fake = Object.assign({}, ind);
+  fake.macd = ind.macd.slice(); fake.macdSignal = ind.macdSignal.slice(); fake.macdHist = ind.macdHist.slice();
+  fake.macdSignal[i] = fake.macd[i]; fake.macdHist[i - 1] = fake.macdHist[i];
+  const comp = QT.Scoring.at(sample, fake, i).comps.filter(function (q) { return q.key === 'macd'; })[0];
+  assert.strictEqual(comp.v, 0);
+  const now = Date.now(), h = [];
+  for (let j = 0; j < 30; j++) h.push([QT.Scoring.dayOf(now - (29 - j) * 86400000), 100]);
+  assert.strictEqual(QT.Scoring.marketAt({ key:'T', h:h }, QT.Scoring.dayOf(now), true).short, true);
+  for (let j = 0; j < 40; j++) h.unshift([QT.Scoring.dayOf(now - (30 + j) * 86400000), 100]);
+  assert.strictEqual(QT.Scoring.marketAt({ key:'T', h:h }, QT.Scoring.dayOf(now), true).short, false);
 });
 check('포지션 손절 배수 조정 · 보호선 역전 방지', function () {
   const P = QT.Position, item = { avg:100 };
@@ -455,7 +502,8 @@ check('신호 가감 — 지표 점수 + 캔들 · 추세추종 = 종합 점수 
     /* 지표 점수(base)는 세 그룹의 가중 평균만으로 다시 계산해도 같다 — 신호 그룹이 섞여 들어가지 않는다 */
     let raw = 0, ws = 0;
     Object.keys(s.weights).forEach(function (k) { if (s.cats[k] != null){ raw += s.weights[k] * s.cats[k]; ws += s.weights[k]; } });
-    assert.strictEqual(s.base, Math.max(-100, Math.min(100, Math.round(raw / ws * 125))));
+    const x = raw / ws * 125;
+    assert.strictEqual(s.base, Math.max(-100, Math.min(100, Math.sign(x) * Math.round(Math.abs(x)) || 0)));
     assert.strictEqual(s.own, Math.max(-100, Math.min(100, s.base + g.candle.pts + g.follow.pts)));
     assert.strictEqual(g.pts, g.candle.pts + g.follow.pts);
     assert.ok(g.candle.pts === Math.sign(g.candle.v) * Math.round(Math.abs(10 * g.candle.v)), '캔들 가감 [' + i + '] ' + g.candle.pts);
@@ -557,6 +605,12 @@ check('SEPA — Trend Template · RS 분위 · 베이스 · 돌파 · 추격 금
   assert.deepStrictEqual([row.k, row.n, row.r, row.pv, row.b], ['buy', 8, 99, 303, 0]);
   assert.deepStrictEqual([back.key, back.rs.v, back.rs.ok, back.pivot, back.breakout.ago], ['buy', 99, true, 303, 0]);
   assert.deepStrictEqual(Object.assign({}, SP.toRow(SP.analyze(bars(310), { rsq:SP.quantiles(spread.map(function (v) { return v + 5; })) }))), { k:'avoid', n:7, r:1 });
+  /* 돌파 → 다음 날 피봇 아래 마감(실패) → 새 돌파 없이 회복: 판정은 매수 그대로, 회복 표시만 붙는다 */
+  const dip = bars(310).concat([{ t:t0 + 300 * day, o:305, h:306, l:299, c:300, v:1000 }, { t:t0 + 301 * day, o:301, h:307, l:300, c:306, v:1000 }]);
+  assert.strictEqual(SP.analyze(dip.slice(0, 301), { rsq:rsq }).key, 'failed');
+  const rec = SP.analyze(dip, { rsq:rsq });
+  assert.deepStrictEqual([rec.key, rec.breakout.ago, rec.breakout.dipped], ['buy', 2, true]);
+  assert.strictEqual(buy.breakout.dipped, false);
   /* 실적: 분기 EPS · 매출 전년 동기, 이익률, 연간 EPS, ROE — 전년 동기가 없으면 확인 불가 */
   const f = { quarter:{ p:['2025.06', '2025.09', '2026.03', '2026.06', '2026.09'], e:[0, 0, 0, 0, 1], eps:[100, 110, 120, 140, 999], rev:[1000, 1000, 1100, 1150, 9999], opm:[10, 10, 11, 12, 30] },
     annual:{ p:['2024', '2025'], e:[0, 0], eps:[400, 480], roe:[12, 15] } };

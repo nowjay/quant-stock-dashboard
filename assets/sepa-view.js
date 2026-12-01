@@ -47,7 +47,8 @@ window.QT = window.QT || {};
         '<div class="sp-hero">' + badge(r.verdict) + '<p>52주 고저 · 1년 상대강도를 계산하려면 마감 일봉이 <b>' + r.need + '개</b> 필요합니다 (지금 ' + r.n + '개).</p></div>';
     }
     const why = {
-      buy:(r.breakout && r.breakout.ago ? r.breakout.ago + '거래일 전' : '오늘') + ' 거래량 ' + (r.breakout ? r.breakout.volX.toFixed(1) : '—') + '배로 피봇(<b>' + price(r.breakout && r.breakout.pivot, st.cur) + '</b>)을 넘어 마감했고, 지금 가격이 매수 구간(피봇 ~ +5%) 안입니다.',
+      buy:(r.breakout && r.breakout.ago ? r.breakout.ago + '거래일 전' : '오늘') + ' 거래량 ' + (r.breakout ? r.breakout.volX.toFixed(1) : '—') + '배로 피봇(<b>' + price(r.breakout && r.breakout.pivot, st.cur) + '</b>)을 넘어 마감했고, 지금 가격이 매수 구간(피봇 ~ +5%) 안입니다.' +
+        (r.breakout && r.breakout.dipped ? ' <b>다만 돌파 뒤 피봇 아래로 마감한 날이 있었습니다</b> — 새 돌파 없이 다시 올라온 회복 구간이라, 처음 돌파 때와 같은 신호로 보기 어렵습니다(별도 검증 전).' : ''),
       extended:'피봇(<b>' + price(r.pivot, st.cur) + '</b>)보다 ' + pct1(r.dist) + ' 올라 매수 구간(+5%)을 지났습니다. 따라 사지 않고 다음 베이스를 기다리는 구간입니다.',
       failed:'돌파 뒤 다시 피봇(<b>' + price(r.pivot, st.cur) + '</b>) 아래로 내려왔습니다. 돌파 실패는 경고 신호로 봅니다.',
       setup:'추세 조건을 모두 갖췄고 베이스가 얕고 좁습니다. 현재가보다 ' + pct1(-r.dist).replace('+', '') + ' 위에 있는 피봇(<b>' + price(r.pivot, st.cur) + '</b>)을 거래량을 동반해 넘으면 매수 시점입니다.',

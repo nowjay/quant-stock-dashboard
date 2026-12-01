@@ -186,11 +186,17 @@ window.QT = window.QT || {};
     return {
       key:key, verdict:VERDICT[key], n:n, price:p, t:bars[i].t, tt:tt, count:count, pass7:pass7, rs:rs, stage:stage,
       ma:{ m50:m50, m150:m150, m200:m200 }, hi52:hi, lo52:lo,
-      breakout:bo ? { pivot:bo.pivot, ago:i - bo.j, volX:bo.volX, ext:(p / bo.pivot - 1) * 100 } : null,
+      breakout:bo ? { pivot:bo.pivot, ago:i - bo.j, volX:bo.volX, ext:(p / bo.pivot - 1) * 100, dipped:dippedAfter(bars, bo, i) } : null,
       base:base, pivot:pivot, dist:(p / pivot - 1) * 100, zone:[pivot, pivot * (1 + RULE.chase)],
       stop:{ ref:ref, s7:ref * (1 - RULE.stop), s10:ref * (1 - RULE.stopMax) },
       atr:atr, atrPct:fin(atr) ? atr / p * 100 : null
     };
+  }
+
+  /** 돌파 뒤 오늘 전까지 피봇 아래로 마감한 날이 있었는지 — 있으면 '돌파 실패 후 회복' 이다 (판정은 바꾸지 않고 표시만) */
+  function dippedAfter(bars, bo, i){
+    for (let k = bo.j + 1; k < i; k++) if (bars[k].c < bo.pivot) return true;
+    return false;
   }
 
   /** 스크리너 사전 계산 행에 넣을 요약 — build_screen.js 가 저장하고 브라우저가 fromRow 로 되살린다 */

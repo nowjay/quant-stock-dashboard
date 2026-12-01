@@ -415,7 +415,9 @@ window.QT = window.QT || {};
     const penalty = h.score == null ? 0 : h.score < 30 ? 10 : h.score < 45 ? 5 : 0;
     const coverage = [fin(v.epsTTM), fin(v.bps), fin(v.roe), !!g.opYoY].filter(Boolean).length;
     return { score:coverage === 4 ? clamp(raw - penalty, 0, 100) : null, coverage:coverage, raw:raw, parts:parts, penalty:penalty,
-             penaltyNote:penalty ? '재무 건전성 ' + h.grade + ' (' + h.score + '점) — ' + penalty + '점 감점' : null };
+             penaltyNote:penalty ? '재무 건전성 ' + h.grade + ' (' + h.score + '점) — ' + penalty + '점 감점' : null,
+             /* 건전성을 계산하지 못하면 감점도 없어, 위험이 확인된 기업보다 점수가 높게 나올 수 있다 — 결과에 남긴다 */
+             healthUnknown:h.score == null };
   }
   function pctGap(a, b){ const d = (a / b - 1) * 100; return Math.abs(d).toFixed(0) + '% ' + (d <= 0 ? '할인' : '할증'); }
 
