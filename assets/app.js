@@ -750,7 +750,7 @@
   /* ---------------- 용어 설명 (? 버튼) ---------------- */
   const GLOSS = {
     score:'종합 점수: 추세 · 모멘텀 · 거래량 지표를 −100~+100으로 합산합니다. 추세가 뚜렷할 때(ADX 높음)는 추세 지표 비중을, 횡보장에서는 과매수·과매도 지표 비중을 높입니다. 여기에 캔들(연속 음봉 · 양봉, 긴 꼬리, 장악형, 장대봉)과 추세추종(이동평균선 크로스 · 20일 채널 돌파) 신호를 각각 최대 ±10점 더합니다. 소속 지수가 급락 중이면 점수를 +54(매수)로 제한합니다. 등급은 지금의 추세 상태를 요약한 것이며 수익 예측이 아닙니다 — 과거 검증에서 등급과 10거래일 뒤 수익률 사이에 통계적으로 유의한 관계는 없었습니다.',
-    pos:'내 포지션: 입력한 평단가를 기준으로 손절선(평단가 − 2 ATR)과 익절선(평단가 + 3 ATR)을 긋고, 현재가가 손절선 이하면 매도·손절, 익절선 이상이면 매도·익절, 그 사이면 보유로 표시합니다. ATR은 최근 14일의 하루 평균 변동폭이라, 많이 움직이는 종목은 폭이 넓고 덜 움직이는 종목은 좁습니다(배수는 아래에서 조정). 보호선은 평단가를 처음 확인한 때의 확정 ATR로 고정하고, 실시간 체결이 한 번이라도 손절선 아래로 내려가면 그 기록을 유지합니다. 추가 매수 가능은 ① 종합 의견이 매수 이상 ② 시장 급락 · 지속 하락이 아님 ③ 시세 · 시장 데이터 확인 ④ 손실 · 현금 한도 안에서 1주 이상 ⑤ 익절선까지 남은 폭이 손절선까지보다 큼, 다섯 가지를 모두 만족할 때만 나옵니다. 차트로 계산하는 종합 의견 등급은 평단가와 무관하게 그대로입니다. 과거 검증(국내 종목 · 상승장 구간)에서 기본 배수는 20거래일 안에 손절선에 먼저 닿은 경우 39%, 익절선 40%였고 평균 손익은 선 없이 그냥 보유한 것보다 낮았습니다 — 수익을 늘리는 규칙이 아니라 한 번의 손실 · 이익 폭을 미리 정해 두는 규칙입니다. 이 브라우저에만 저장됩니다.',
+    pos:'내 포지션: 입력한 평단가를 기준으로 손절선(평단가 − 2 ATR)과 익절선(평단가 + 3 ATR)을 긋고, 현재가가 손절선 이하면 매도·손절, 익절선 이상이면 매도·익절, 그 사이면 보유로 표시합니다. ATR은 최근 14일의 하루 평균 변동폭이라, 많이 움직이는 종목은 폭이 넓고 덜 움직이는 종목은 좁습니다(배수는 아래에서 조정). 보호선은 평단가를 처음 확인한 때의 확정 ATR로 고정하고, 실시간 체결이나 그 다음 거래일부터의 마감 일봉 저가가 한 번이라도 손절선 이하로 내려가면 그 기록을 유지합니다(일봉으로 찾은 이탈은 장중 시각을 모릅니다). 추가 매수 가능은 ① 종합 의견이 매수 이상 ② 시장 급락 · 지속 하락이 아님 ③ 시세 · 시장 데이터 확인 ④ 손실 · 현금 한도 안에서 1주 이상 ⑤ 익절선까지 남은 폭이 손절선까지보다 큼, 다섯 가지를 모두 만족할 때만 나옵니다. 차트로 계산하는 종합 의견 등급은 평단가와 무관하게 그대로입니다. 과거 검증(국내 종목 · 상승장 구간)에서 기본 배수는 20거래일 안에 손절선에 먼저 닿은 경우 39%, 익절선 40%였고 평균 손익은 선 없이 그냥 보유한 것보다 낮았습니다 — 수익을 늘리는 규칙이 아니라 한 번의 손실 · 이익 폭을 미리 정해 두는 규칙입니다. 이 브라우저에만 저장됩니다.',
     market:'시장 반영: 종목 지표는 그 종목의 차트만 보기 때문에 시장 전체가 무너지는 날을 알 수 없습니다. 그래서 소속 지수(코스피 · 코스닥 종목은 해당 지수, 미국 종목은 나스닥 종합 · S&P 500 편입 종목은 S&P 500)가 하루 −2% 이하이거나 3거래일 누적 −3% 이하이면 시장 급락으로 보고 강력 매수를 내지 않습니다(점수 상한 +54). 국내 종목 과거 검증에서 강력 매수 종목이 다음 날 −5% 이상 빠진 비율이 평소 9%, 시장 급락 때 20%였습니다. 다만 10거래일 뒤 수익률은 낮지 않았습니다 — 하락 예측이 아니라 변동폭이 커진다는 경고이므로 매도로 내리지는 않습니다. ETF는 적용하지 않습니다.',
     rsi:'RSI(상대강도지수): 최근 14일 상승폭과 하락폭의 비율(0~100). 70 이상 과매수, 30 이하 과매도. 강한 상승 추세에서는 70 이상이 오래 이어지기도 합니다.',
     macd:'MACD: 12일과 26일 지수이동평균의 차이. 시그널선(9일 평균)을 위로 뚫으면 상승 힘이 붙는 것, 아래로 뚫으면 힘이 빠지는 것으로 봅니다.',
@@ -878,12 +878,20 @@
     if (!it || !a) return null;
     const d = a.daily, daily = M.daily(st.code);
     const atr = d.ind.atr[daily.length - (d.open ? 2 : 1)];
-    if (a.quality.level !== 'low' && !(M.liveState(st.code) && M.liveState(st.code).mode === 'mock') && PN.protect(it, atr, pos.rule)) savePos();
+    const mock = !!(M.liveState(st.code) && M.liveState(st.code).mode === 'mock');
+    if (a.quality.level !== 'low' && !mock && PN.protect(it, atr, pos.rule)) savePos();
     if (!it.protection) return null;
+    if (!mock && M.isReal(st.code) && PN.observeBars(it, d.open ? daily.slice(0, -1) : daily)) savePos();
     const permission = QT.Signal.entry(st, daily, d.market);
     if (a.quality.level === 'low') permission.allowed = false;
     return PN.judge({ avg:it.avg, qty:it.qty, price:d.price, atr:it.protection.atr, score:d.open ? QT.Scoring.at(daily, d.ind, daily.length - 2).score : d.score, market:d.market, rule:pos.rule,
       protection:it.protection, entry:permission, riskBudget:it.riskBudget, cash:it.cash });
+  }
+  /* 실시간 체결로 잡은 이탈은 시각까지, 마감 일봉 저가로 잡은 이탈은 거래일과 저가만 (장중 시각 · 순서는 모름) */
+  function breachText(b, cur){
+    if (!b.daily) return price(b.price, cur) + ' · ' + hhmmss(b.ts);
+    const d = new Date(b.ts);
+    return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + ' 일봉 저가 ' + price(b.low, cur) + ' · 장중 시각 미상';
   }
   function numIn(s){ const v = parseFloat(String(s == null ? '' : s).replace(/[^0-9.]/g, '')); return isFinite(v) && v > 0 ? v : null; }
   function posForm(st, it){
@@ -914,8 +922,13 @@
     const j = posOf(st, a), cur = st.cur;
     let html;
     if (!j){
-      html = '<div class="pn-head"><span class="pchip hold">판단 보류</span><p>평단가 <b>' + price(it.avg, cur) + '</b>' + (it.qty ? ' · ' + it.qty.toLocaleString('ko-KR') + '주' : '') + ' — ' +
-        (a ? '이 종목은 일봉 데이터를 믿기 어려워 변동폭(ATR)으로 손절선 · 익절선을 긋지 않습니다.' : '시세 데이터가 없어 판단할 수 없습니다.') + '</p></div>' + posCtl();
+      const pr = it.protection, breach = pr && pr.breach;
+      const why = pr && !PN.valid(pr)
+        ? '저장된 손절선 ' + price(pr.stop, cur) + '이 익절선 ' + price(pr.take, cur) + ' 이상이라 판단할 수 없습니다. 삭제 후 다시 등록하면 지금 평단가로 새 보호선을 긋습니다.'
+        : pr ? '현재가 또는 변동폭(ATR)을 확인할 수 없어 판단하지 않습니다.'
+        : a ? '이 종목은 일봉 데이터를 믿기 어려워 변동폭(ATR)으로 손절선 · 익절선을 긋지 않습니다.' : '시세 데이터가 없어 판단할 수 없습니다.';
+      html = '<div class="pn-head"><span class="pchip ' + (breach ? 'cut' : 'hold') + '">' + (breach ? '손절 이탈 기록' : '판단 보류') + '</span><p>평단가 <b>' + price(it.avg, cur) + '</b>' + (it.qty ? ' · ' + it.qty.toLocaleString('ko-KR') + '주' : '') + ' — ' + why +
+        (breach ? ' 이전에 손절선 이탈을 확인했습니다(' + breachText(breach, cur) + '). 실제 매도·체결 여부를 확인하세요.' : '') + '</p></div>' + posCtl();
     } else {
       const d = a.daily, t = a.targets, inside = j.action === 'add' || j.action === 'hold';
       const say = j.action === 'cut' ? '저장한 손절선 이탈을 확인했습니다. 실제 매도·체결 여부를 확인하세요.'
@@ -925,7 +938,7 @@
       const mark = Math.max(0, Math.min(100, j.pos * 100)), av = j.avgPos * 100;
       /* 선을 이미 지났으면 '현재가에서 +5%' 가 아니라 얼마나 지났는지로 쓴다 */
       const gap = function (line, word) { return '현재가가 ' + Math.abs((j.price / line.v - 1) * 100).toFixed(1) + '% ' + word; };
-      const stopNote = j.breach ? '최초 이탈 ' + price(j.breach.price, cur) + ' · ' + hhmmss(j.breach.ts) : j.action === 'cut' ? gap(j.stop, '아래') : '현재가에서 ' + pct1(j.stop.pct);
+      const stopNote = j.breach ? '최초 이탈 ' + breachText(j.breach, cur) :j.action === 'cut' ? gap(j.stop, '아래') : '현재가에서 ' + pct1(j.stop.pct);
       const takeNote = j.action === 'take' ? gap(j.take, '위') : '현재가에서 ' + pct1(j.take.pct);
       const condText = {
         trend:'종합 의견이 매수 이상 <span class="muted">(지금 ' + d.verdict + ')</span>',
@@ -953,7 +966,7 @@
         (inside ? '<div class="checks"><div class="checks-hd"><b>추가 매수 조건</b><span>' + j.conds.filter(function (c) { return c.ok; }).length + ' / ' + j.conds.length + ' 충족</span></div>' +
           j.conds.map(function (c) { return '<div class="ck ' + (c.ok ? 'on' : 'off') + '"><i data-lucide="' + (c.ok ? 'check' : 'x') + '"></i><span>' + condText[c.key] + '</span></div>'; }).join('') + '</div>' : '') +
         posCtl() +
-        '<p class="sum-note">ATR(14) ' + price(j.atr, cur) + ' · 현재가의 ' + j.atrPct.toFixed(1) + '%. ATR은 지금 값이라 변동성이 달라지면 두 선도 움직입니다. 입력한 평단가로 계산한 참고 정보이며 투자 권유가 아닙니다.</p>';
+        '<p class="sum-note">ATR(14) ' + price(j.atr, cur) + ' · 현재가의 ' + j.atrPct.toFixed(1) + '%. 처음 확인한 확정 ATR로 고정한 값이라 이후 변동성이 달라져도 두 선은 움직이지 않습니다(손절 배수를 줄이면 손절선만 올라감). 이탈은 실시간 체결과 마감 일봉 저가로 확인합니다. 입력한 평단가로 계산한 참고 정보이며 투자 권유가 아닙니다.</p>';
     }
     $('#posn-sub').textContent = '평단가 기준' + (a ? ' · ' + basisText(st) : '');
     if (html !== posShown){ el.innerHTML = html; posShown = html; }
@@ -1595,6 +1608,7 @@
         if (code === state.code && state.tf !== '1m' && state.tf !== '5m') loadSymbol(false);
         const held = pos.items[code], daily = M.daily(code), index = daily.length - (M.barOpen(code, '1D') ? 2 : 1);
         if (held && daily.length && Date.now() - daily[daily.length - 1].t <= 5 * 86400000 && PN.protect(held, QT.Indicators.set(daily).atr[index], pos.rule)) savePos();
+        if (held && M.isReal(code) && PN.observeBars(held, daily.slice(0, index + 1))) savePos();
         refreshRowPrices();
       });
     }).catch(function (e) {
@@ -1828,12 +1842,16 @@
     else if (act === 'del'){ delete pos.items[state.code]; savePos(); posEdit = null; subscribeAll(); }
     else {
       const k = act.slice(0, -1);                     // stop- · stop+ · take- · take+
+      const before = pos.rule[k];
       pos.rule[k] = PN.mult(pos.rule[k] + (act.slice(-1) === '+' ? 1 : -1) * PN.RULE.step, pos.rule[k]);
-      Object.keys(pos.items).forEach(function (code) {
-        const item = pos.items[code], protection = item.protection;
-        if (protection && k === 'stop') protection.stop = Math.max(protection.stop, item.avg - pos.rule.stop * protection.atr);
+      /* 손절 배수를 줄일 때만 저장된 손절선을 올린다. 늘릴 때는 그대로 둔다(내리지 않음).
+         평단가를 올려 둔 종목은 새 손절선이 익절선 이상이 될 수 있어, 그런 종목은 바꾸지 않는다 */
+      let blocked = 0;
+      if (k === 'stop' && pos.rule.stop < before) Object.keys(pos.items).forEach(function (code) {
+        if (PN.tighten(pos.items[code], pos.rule.stop) === 'invalid') blocked++;
       });
       savePos();
+      if (blocked) toast(blocked + '종목은 새 손절선이 익절선 이상이 되어 기존 손절선을 유지했습니다');
     }
     refreshPosition();
     if (act === 'edit'){ const i = $('#posn-avg'); if (i){ i.focus(); i.select(); } }
