@@ -275,6 +275,33 @@ check('포지션 보호선 고정 · 최초 이탈 유지 · 손실 예산', fun
   assert.strictEqual(P.judge(Object.assign({}, input, { price:95000 })).action, 'cut');
   assert.strictEqual(P.judge({ avg:100, price:100, atr:100 }), null);
 });
+check('포지션 손절 배수 조정 · 보호선 역전 방지', function () {
+  const P = QT.Position, item = { avg:100 };
+  assert.ok(P.protect(item, 5, { stop:2, take:3 }, Date.now()));
+  assert.strictEqual(item.protection.stop, 90); assert.strictEqual(item.protection.take, 115);
+  assert.strictEqual(P.tighten(item, 2.5), 'same');                     // 배수를 늘려도 손절선은 내려가지 않는다
+  assert.strictEqual(P.tighten(item, 1), 'raised'); assert.strictEqual(item.protection.stop, 95);
+  item.avg = 130;                                                        // 평단을 올린 뒤 배수를 줄이면 125 > 익절 115
+  assert.strictEqual(P.tighten(item, 1), 'invalid'); assert.strictEqual(item.protection.stop, 95);
+  assert.ok(P.valid(item.protection));
+  assert.strictEqual(P.valid({ stop:125, take:115 }), false);
+});
+check('포지션 마감 일봉 저가로 놓친 이탈 기록', function () {
+  const P = QT.Position, start = Date.UTC(2026, 10, 2, 1);  // 11/2 10:00 KST 저장
+  const bar = function (day, o, l) { return { t:Date.UTC(2026, 10, day, 6, 30), o:o, h:Math.max(o, 100), l:l, c:96 }; };
+  const fresh = function () { return { avg:100, protection:{ stop:90, take:115, atr:5, startedAt:start, breach:null } }; };
+  let it = fresh();
+  assert.strictEqual(P.observeBars(it, [bar(2, 95, 85), bar(3, 96, 92)]), false);   // 저장한 날 봉은 보지 않는다
+  assert.strictEqual(it.protection.breach, null);
+  assert.ok(P.observeBars(it, [bar(2, 95, 85), bar(3, 96, 92), bar(4, 95, 89), bar(5, 88, 80)]));
+  assert.strictEqual(JSON.stringify(it.protection.breach), JSON.stringify({ price:90, ts:bar(4).t, low:89, daily:true }));   // 시가 위 → 손절선 가격
+  assert.strictEqual(P.observeBars(it, [bar(5, 88, 80)]), false);                  // 한 번 기록하면 바꾸지 않는다
+  it = fresh();
+  assert.ok(P.observeBars(it, [bar(4, 87, 86)]));
+  assert.strictEqual(it.protection.breach.price, 87);                               // 갭 하락 → 시가
+  assert.strictEqual(P.judge({ avg:100, price:96, atr:5, protection:it.protection }).action, 'cut');
+  assert.strictEqual(P.observeBars({ avg:100 }, [bar(4, 87, 86)]), false);
+});
 check('실시간 늦은 체결 · 중복 불확실성 · 데이터 재조회', function () {
   const code = 'VERIFY', now = Date.now();
   M.BY_CODE[code] = { code:code, cur:'KRW', type:'stock' };

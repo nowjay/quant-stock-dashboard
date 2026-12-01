@@ -36,6 +36,40 @@ window.QT = window.QT || {};
     return true;
   }
 
+  /* 마감 일봉 저가로 놓친 이탈을 찾는다 — 공공데이터 모드(체결 없음)나 앱을 닫아 둔 동안의 이탈.
+     보호선을 저장한 날(UTC 거래일)의 봉은 저장 전 저가일 수 있어 보지 않고, 그 다음 거래일 봉부터 본다.
+     장중 순서는 알 수 없으므로 시가가 이미 선 아래면 시가, 아니면 손절선 가격에 처음 닿은 것으로 기록한다.
+     @param bars 마감된 일봉만 [{t, o, h, l, c}] (진행 중 봉은 호출부가 뺀다) */
+  const DAY = 86400000;
+  function observeBars(item, bars){
+    const protection = item && item.protection;
+    if (!protection || protection.breach || !bars || !bars.length || !Number.isFinite(protection.startedAt)) return false;
+    const from = Math.floor(protection.startedAt / DAY);
+    let i = bars.length;
+    while (i > 0 && bars[i - 1] && Math.floor(bars[i - 1].t / DAY) > from) i--;
+    for (; i < bars.length; i++){
+      const b = bars[i];
+      if (!b || !(b.l > 0) || !Number.isFinite(b.l) || b.l > protection.stop) continue;
+      protection.breach = { price:b.o > 0 && b.o <= protection.stop ? b.o : protection.stop, ts:b.t, low:b.l, daily:true };
+      return true;
+    }
+    return false;
+  }
+
+  /* 손절 배수를 줄였을 때 손절선을 올린다 (내리지는 않는다). 익절선 이상이 되면 바꾸지 않고 'invalid' 를 돌려준다 */
+  function tighten(item, stopMult){
+    const protection = item && item.protection;
+    if (!protection || !(item.avg > 0)) return 'same';
+    const next = Math.max(protection.stop, item.avg - mult(stopMult, RULE.stop) * protection.atr);
+    if (!(next < protection.take)) return 'invalid';
+    if (next === protection.stop) return 'same';
+    protection.stop = next;
+    return 'raised';
+  }
+
+  /** 저장된 보호선이 손절선 < 익절선인지 */
+  function valid(protection){ return !!protection && protection.stop > 0 && protection.take > protection.stop; }
+
   /**
    * @param p.avg     평단가 (종목 통화)
    * @param p.price   현재가
@@ -79,5 +113,5 @@ window.QT = window.QT || {};
     };
   }
 
-  QT.Position = { protect:protect, observe:observe, judge:judge, mult:mult, RULE:RULE, ACTIONS:ACTIONS };
+  QT.Position = { protect:protect, observe:observe, observeBars:observeBars, tighten:tighten, valid:valid, judge:judge, mult:mult, RULE:RULE, ACTIONS:ACTIONS };
 })(window.QT);
