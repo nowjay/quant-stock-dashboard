@@ -98,7 +98,10 @@
     ind: { ma:true, bb:false, rsi:true, macd:true, tgt:true, sig:true },
     ac: { open:false, items:[], sel:-1 }
   };
-  function saveWL(){ try { localStorage.setItem(WL_KEY, JSON.stringify(state.watchlist)); } catch (e) {} }
+  function saveWL(){
+    try { localStorage.setItem(WL_KEY, JSON.stringify(state.watchlist)); } catch (e) {}
+    if (QT.WatchBoard && state.view === 'home') QT.WatchBoard.render();
+  }
 
   /* ---------------- 관심종목 추가 · 해제 ----------------
      별 버튼은 세 곳에 있다: 사이드바 목록, 검색 결과, 종목 헤더(#q-star).
@@ -783,7 +786,8 @@
     rs:'상대강도(RS): 최근 1년 수익률(최근 3개월에 40%, 나머지 3개 분기에 20%씩 가중)을 국내 주식 전 종목과 비교한 순위로 1~99입니다. 70이면 상위 30%입니다. 국내 전 종목 순위표는 배포할 때 공공데이터 일봉으로 만들며, 순위표가 없거나 해외 종목이면 소속 지수보다 강한지로 대신 판단합니다.',
     vcp:'VCP · 피봇: 상승 추세 중 주가가 쉬어 가며 흔들림(변동폭)이 점점 줄어드는 구간을 베이스라 하고, 그 고점을 피봇이라 합니다. 이 탭은 최근 30거래일 고점을 피봇으로, 30일 깊이 25% 이하 · 최근 10일 변동폭 10% 이하를 좁은 베이스로 봅니다. 종가가 피봇을 넘고 거래량이 50일 평균의 1.4배 이상이면 돌파이며, 피봇부터 +5%까지가 매수 구간입니다. 그보다 오르면 추격 매수로 봅니다. 실제 VCP는 수축 모양을 사람이 판단하므로 이 값은 근사입니다.',
     sepaStop:'SEPA 손절: 매수가에서 −7~8%에 닿으면 이유를 따지지 않고 팔고, 최대 −10%를 넘기지 않는 것이 원칙입니다. 변동성이 큰 종목은 하루 흔들림만으로도 7%에 닿을 수 있어, ATR 대비 손절 폭을 함께 보여 줍니다. 국내 일봉 과거 검증에서는 변동성이 큰 장에서 −10% 손절이 −7%보다 나았습니다.',
-    sepaEarn:'SEPA 실적 조건: 미너비니는 최근 분기 EPS · 매출이 크게 늘고(흔히 +25% · +20% 이상) 이익률이 좋아지는 기업을 찾습니다. 이 카드는 수집된 재무로 그 조건을 참고로 보여 줄 뿐 판정에는 넣지 않습니다. 해외 종목은 분기 EPS · 전년 동기 자료가 없어 일부 항목을 확인할 수 없습니다.'
+    sepaEarn:'SEPA 실적 조건: 미너비니는 최근 분기 EPS · 매출이 크게 늘고(흔히 +25% · +20% 이상) 이익률이 좋아지는 기업을 찾습니다. 이 카드는 수집된 재무로 그 조건을 참고로 보여 줄 뿐 판정에는 넣지 않습니다. 해외 종목은 분기 EPS · 전년 동기 자료가 없어 일부 항목을 확인할 수 없습니다.',
+    watchboard:'내 관심종목 한눈에: 관심종목과 평단가를 넣은 보유 종목을 한 표로 모았습니다. AI 분석 의견은 종목 화면 상단의 차트 종합 의견(−100~+100, 18점 이상 매수 · −18점 이하 매도)과 같고, 시장 급락 · 지속 하락이나 데이터 지연이면 매수 의견 대신 신규 매수 보류로 표시합니다. 종합 매수 신호는 기술 50% + 재무 50%(0~100), SEPA는 마크 미너비니 방식 판정, 내 포지션은 평단가 기준 손절선 · 익절선 판단입니다. 실제로 팔라는 신호는 내 포지션의 매도 · 손절 / 매도 · 익절뿐이며, 의견의 매도 등급은 점수가 낮다는 뜻입니다.'
   };
   /* 용어 설명 '?' → 주식 공부의 해당 주제 (assets/learn/data-*.js 의 id) */
   const LEARN_OF = {
@@ -1675,7 +1679,7 @@
       }
     } else {
       if (isFs()) setFs(false);
-      if (v === 'home'){ if (QT.Home) QT.Home.render(); }
+      if (v === 'home'){ if (QT.Home) QT.Home.render(); if (QT.WatchBoard) QT.WatchBoard.render(); }
       else if (QT.Learn) QT.Learn.show();
     }
     /* 공부 화면을 벗어나면 주소의 #learn/<주제> 를 지운다 (새로고침 때 공부 화면으로 되돌아가지 않도록) */
@@ -2031,6 +2035,7 @@
     }
     if (QT.Screener && QT.Screener.cfg.on) QT.Screener.tick($('#wl'), state.tab, state.mkt, state.watchlist);
     else refreshRowPrices();
+    if (QT.WatchBoard) QT.WatchBoard.tick();
     if (dirty && now - lastPanel > 1000){ dirty = false; lastPanel = now; refreshLive(); }
     if (analysis && now - lastPermissionPaint > 10000) { lastPermissionPaint = now; renderAnalysis(); }
     const at = QT.Feed.lastTickAt;
@@ -2053,6 +2058,11 @@
     if (QT.Home) QT.Home.init({ select:select, openMacro:openMacro, tip:tip });
     if (QT.Value) QT.Value.init({ select:select, tip:tip });
     if (QT.SepaView) QT.SepaView.init({ tip:tip, openPanel:openPanel });
+    /* 홈 최상단 — 관심종목 + 평단가를 넣은 보유 종목의 등락과 알고리즘 신호 */
+    if (QT.WatchBoard) QT.WatchBoard.init({
+      codes:function () { return Array.from(new Set(state.watchlist.concat(Object.keys(pos.items)))); },
+      held:function () { return pos.items; }, select:select, openPanel:openPanel, posOf:posOf, tip:tip
+    });
     if (QT.Screener) QT.Screener.init({ select:select, refresh:renderList, current:function () { return state.code; } });
     if (QT.Learn) QT.Learn.init({ go:goFromLearn });
     setView(state.view);                              // 종목 분석 화면이면 여기서 차트를 만든다

@@ -1999,3 +1999,60 @@ body[data-view="learn"] .main,body[data-view="learn"] .aside,body[data-view="lea
 .sp-mkt{padding:8px 16px 14px;font-size:12.5px;line-height:1.6;color:var(--ink-2)}
 .sp-mkt p{margin:0 0 4px}
 @media (max-width:420px){ .sp-kv{grid-template-columns:minmax(0,1fr)} }
+
+/* ============================================================
+   홈 최상단 '내 관심종목 한눈에' (watchboard.js)
+   넓은 화면은 한 줄 표, 좁은 화면은 종목마다 카드 (종목 · 가격 / 의견 · 종합 / SEPA · 포지션)
+   ============================================================ */
+.wb-summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:12px 16px 2px}
+.wb-sum{font-size:12px;font-weight:700;padding:5px 9px;border-radius:8px;background:var(--hair);color:var(--ink-2);white-space:nowrap}
+.wb-sum b{font-weight:800}
+.wb-sum.buy{background:var(--g-buy);color:var(--g-buy-ink)}
+.wb-sum.sell{background:var(--g-sell);color:var(--g-sell-ink)}
+.wb-sum.blocked{background:var(--warn-weak);color:var(--warn)}
+.wb-sum.cut{background:var(--down-weak);color:var(--down)}
+.wb-sum.take{background:var(--up-weak);color:var(--up)}
+.wb-sum.add{background:var(--good-weak);color:var(--good)}
+.wb-sum.sepa{background:var(--blue-weak);color:var(--blue-ink)}
+.wb-sum.mv{margin-left:auto;background:none;padding-right:0;color:var(--muted)}
+.wb-table{padding:6px 8px 2px}
+.wb-row{
+  display:grid;align-items:center;gap:10px;padding:9px 8px;border-radius:10px;cursor:pointer;
+  grid-template-columns:minmax(0,1.45fr) minmax(0,1fr) 76px minmax(0,1.2fr) minmax(0,1.1fr) minmax(0,.95fr) minmax(0,1.15fr)
+}
+.wb-row:not(.wb-head):hover{background:var(--hair)}
+.wb-row + .wb-row{border-top:1px solid var(--hair)}
+.wb-row.alert-cut{box-shadow:inset 3px 0 0 var(--down);background:var(--down-weak)}
+.wb-row.alert-take{box-shadow:inset 3px 0 0 var(--up);background:var(--up-weak)}
+.wb-head{cursor:default;padding:2px 8px 6px;font-size:11px;font-weight:700;color:var(--muted)}
+.wb-nm{min-width:0}
+.wb-nm b{display:block;font-size:13.5px;font-weight:800;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb-nm span{display:flex;align-items:center;font-size:11px;color:var(--faint)}
+.wb-nm .code{font-style:normal}
+.wb-held{font-style:normal;font-size:10px;font-weight:800;color:var(--blue-ink);background:var(--blue-weak);padding:1px 5px;border-radius:5px;margin-left:6px}
+.wb-px{min-width:0}
+.wb-px b{display:block;font-size:13.5px;font-weight:700;white-space:nowrap}
+.wb-px span{font-size:12px;font-weight:700}
+.wb-spk{display:block;width:72px;height:26px}
+.wb-c{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;min-width:0}
+.wb-l{display:none}
+.wb-tag{font-size:11px;font-weight:700;color:var(--muted)}
+.wb-none{font-size:12px;color:var(--faint)}
+.gbadge.wb-blocked{background:var(--warn-weak);color:var(--warn)}
+.pchip.sm{height:22px;padding:0 7px;border-radius:6px;font-size:11px}
+.wb-foot{margin:0;padding:6px 16px 14px;font-size:11px;line-height:1.6;color:var(--muted)}
+/* 표 폭은 화면 폭이 아니라 카드 폭으로 정한다 (홈은 왼쪽 관심종목 막대 옆이라 화면보다 좁다) */
+.wb-card{container-type:inline-size}
+@container (max-width:900px){
+  .wb-row{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.2fr) minmax(0,1.1fr) minmax(0,.95fr) minmax(0,1.15fr)}
+  .wb-sp{display:none}
+}
+@container (max-width:640px){
+  .wb-head{display:none}
+  .wb-table{padding:4px 6px 2px}
+  .wb-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"nm px" "a b" "s p";gap:8px 10px;padding:11px 8px}
+  .wb-nm{grid-area:nm} .wb-px{grid-area:px;text-align:right} .wb-a{grid-area:a} .wb-b{grid-area:b} .wb-s{grid-area:s} .wb-p{grid-area:p}
+  .wb-row{gap:6px 10px}
+  .wb-l{display:inline;flex:none;font-size:10.5px;font-weight:700;color:var(--muted)}
+  .wb-sum.mv{margin-left:0}
+}
