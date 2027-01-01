@@ -9,13 +9,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gothic+A1:wght@400;500;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="assets/css/app.css?v=20261201d">
+<link rel="stylesheet" href="assets/css/app.css?v=20270101b">
 </head>
 <body data-view="home">
 <script>/* 마지막으로 본 화면을 먼저 적용해 깜빡임을 막는다 (app.js 의 VIEW_KEY) */
   try {
-    var v = /^#learn(\/|$)/.test(location.hash) ? 'learn' : localStorage.getItem('qt.view.v1');
-    if (v === 'stock' || v === 'learn') document.body.dataset.view = v;
+    var v = location.hash === '#ranking' ? 'ranking' : /^#learn(\/|$)/.test(location.hash) ? 'learn' : localStorage.getItem('qt.view.v1');
+    if (v === 'stock' || v === 'learn' || v === 'ranking') document.body.dataset.view = v;
   } catch (e) {}</script>
 
 <header class="topbar">
@@ -24,7 +24,9 @@
   <nav class="vnav" id="vnav" aria-label="화면 전환">
     <button data-view="home" class="on"><i data-lucide="layout-dashboard"></i>홈</button>
     <button data-view="stock"><i data-lucide="candlestick-chart"></i><span class="vn-l">종목 분석</span><span class="vn-s">분석</span></button>
+    <button data-view="ranking"><i data-lucide="list-ordered"></i><span class="vn-l">기술점수 순위</span><span class="vn-s">순위</span></button>
     <button data-view="learn"><i data-lucide="graduation-cap"></i><span class="vn-l">주식 공부</span><span class="vn-s">공부</span></button>
+    <a href="trend.html" aria-label="추세추종 연습게임"><i data-lucide="gamepad-2"></i><span class="vn-l">추세추종 게임</span><span class="vn-s">게임</span></a>
   </nav>
   <div class="grow"></div>
   <button class="icon-btn search-btn" id="search-btn" aria-label="종목 검색"><i data-lucide="search"></i></button>
@@ -110,6 +112,30 @@
       <button class="btn" id="connect-btn"><i data-lucide="plug-zap"></i>토스증권 실시간 연결</button>
     </div>
   </aside>
+
+  <section class="ranking card" id="ranking" aria-labelledby="rank-title">
+    <div class="rank-summary">
+      <div><h1 id="rank-title">기술점수 순위</h1><p id="rank-dates">일봉 분석을 불러오는 중…</p></div>
+      <div class="rank-metrics" id="rank-metrics"></div>
+    </div>
+    <div class="rank-controls">
+      <div role="group" aria-label="시장" id="rank-market">
+        <button data-market="all" aria-pressed="true">전체</button>
+        <button data-market="KOSPI" aria-pressed="false">코스피</button>
+        <button data-market="KOSDAQ" aria-pressed="false">코스닥</button>
+        <button data-market="US" aria-pressed="false">미국</button>
+      </div>
+      <select id="rank-min" aria-label="최소 기술점수">
+        <option value="55">+55점 이상</option><option value="70">+70점 이상</option>
+        <option value="40">+40점 이상</option><option value="18">+18점 이상</option>
+      </select>
+      <input type="search" id="rank-search" aria-label="순위에서 검색" placeholder="종목명 · 코드 검색">
+    </div>
+    <div id="rank-state" role="status"></div>
+    <div class="rank-grid rank-head"><span>순위</span><span>종목</span><span>기술점수 ↓</span><span>종가</span><span>등락률</span><span>매수 지표</span><span>기준일</span></div>
+    <div id="rank-list"></div>
+    <p class="rank-guide">종목 분석의 일봉 기술점수(−100~+100)를 사용합니다. 소속 지수 급락 시 최대 +54점으로 제한됩니다. 지연된 자료는 과거 종가 기준이며 장중 시세와 다를 수 있습니다.</p>
+  </section>
 
   <!-- ==================== 홈 대시보드 ==================== -->
   <section class="home" id="home" aria-label="홈 대시보드">
@@ -534,6 +560,7 @@
 <script src="assets/screener.js?v=20261201d"></script>
 <script src="assets/importer.js?v=20261014a"></script>
 <script src="assets/learn.js?v=20261014a"></script>
-<script src="assets/app.js?v=20261201c"></script>
+<script src="assets/ranking.js?v=20270101"></script>
+<script src="assets/app.js?v=20270101"></script>
 </body>
 </html>

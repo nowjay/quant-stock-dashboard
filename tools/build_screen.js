@@ -20,7 +20,7 @@
        종목마다 Trend Template · 베이스 · 돌파를 판정해 요약(sp)을 저장한다. 브라우저는 이 분위표로 직접 계산한 종목의 RS 도 매긴다
    결과 (krx/screen.json)
      { updated, basDt, count, skipped, rsq:[99개] | null, rsN:분위표 표본 수,
-       items:{ 코드:{ s:원점수, t:마지막 봉 시각, q:'high'|'mid', g:목표가 상승여력(%), tg:[좋은 태그],
+       items:{ 코드:{ s:스크리너 원점수, ta:일봉 기술적 분석 원점수, t:마지막 봉 시각, q:'high'|'mid', g:목표가 상승여력(%), tg:[좋은 태그],
                       sp:{ k:SEPA 판정, n:TT 충족 수, r:RS, pv:피봇, d:피봇 대비(%), b:돌파 후 거래일 } } } }
    실패해도 배포는 계속된다 (워크플로 continue-on-error) — 이 파일이 없으면 스크리너는 예전처럼 시가총액 상위만 평가한다
    ============================================================= */
@@ -60,7 +60,9 @@ function scoreOne(QT, st, rows, rsq){
   const t = QT.Signal.tech(bars, core.ind, null, { open:false });
   if (!t) return null;
   const T = QT.Targets && QT.Targets.build(bars, core, st);
-  const row = { s:t.raw, t:bars[bars.length - 1].t, q:ql.level };
+  // Store the daily chart score separately from the 0–100 screener grade.
+  const row = { s:t.raw, ta:core.ownScore, buy:core.buy, signals:core.rows.length,
+    close:core.price, change:r2((core.price/core.prevClose-1)*100), t:bars[bars.length - 1].t, q:ql.level };
   if (T && T.mid && T.mid.base && isFinite(T.mid.base.pct)) row.g = r2(T.mid.base.pct);
   const tg = t.tags.filter(function (x) { return x.tone === 'good'; }).slice(0, MAX_TAGS).map(function (x) { return x.text; });
   if (tg.length) row.tg = tg;

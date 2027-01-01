@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>추세추종 연습게임 · QUANT</title>
+<link rel="stylesheet" href="assets/trend/style.css">
+<script defer src="assets/trend/indices.js"></script>
+<script defer src="assets/trend/engine.js"></script>
+<script defer src="assets/trend/cases.js"></script>
+<script defer src="assets/trend/chart.js"></script>
+<script defer src="assets/trend/app.js"></script>
+</head>
+<body>
+<header><div class="wrap">
+ <a id="brand" href="index.html" title="QUANT 홈"><svg width="35" height="35" viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#3864f6"/><path d="M8 25V19M15 25V14M22 25V20M29 25V10" stroke="white" stroke-width="2.8" stroke-linecap="round" opacity=".38"/><path d="M7 18L15 10L21 15L29 7M23 7H29V13" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><b>QUANT</b></a>
+ <h1>추세추종 연습게임</h1>
+ <nav>
+  <select id="region" aria-label="연습 시장">
+   <option value="all">전체 시장</option><option value="kr">국내 주식</option><option value="us">미국 주식</option>
+  </select>
+  <button id="history" aria-label="연습 기록"><i data-icon="history"></i><span>연습 기록</span></button>
+  <button id="help" aria-label="게임 방법"><i data-icon="help"></i><span>게임 방법</span></button>
+ </nav>
+</div></header>
+<main class="wrap" hidden>
+ <section id="archiveBar" hidden>
+  <div><b id="roundTitle"></b><span id="roundInfo"></span></div>
+  <div><button id="allRounds">기록 목록</button><button id="returnGame">현재 게임으로</button></div>
+ </section>
+ <section id="retryBar" hidden>
+  <div><b>재도전</b><span id="compare"></span></div><button id="resume">일반 게임으로</button>
+ </section>
+ <section class="card" id="indices" aria-label="차트 종가 시점의 시장 지수"></section>
+ <article id="market" class="card">
+  <div class="quote">
+   <div class="identity"><div class="symbol" id="symbol"></div><div>
+    <div class="title"><h2 id="name">블라인드 종목</h2><span class="badge" id="ticker"></span></div>
+    <div class="price"><strong id="price"></strong><b id="change"></b></div>
+   </div></div>
+   <div id="asof"></div>
+  </div>
+  <div class="toolbar">
+   <div class="averages"><span>이동평균</span>
+    <button data-ma="5" aria-pressed="true">5일</button><button data-ma="20" aria-pressed="true">20일</button><button data-ma="60" aria-pressed="true">60일</button>
+   </div>
+   <div class="tools">
+    <div class="ranges"><button data-range="30">30일</button><button data-range="60" aria-pressed="true">60일</button><button data-range="all">전체</button></div>
+    <button id="expand" aria-label="차트 확대" title="차트 확대"><i data-icon="expand"></i></button>
+   </div>
+  </div>
+  <div id="legend" hidden>
+   <button data-layer="mine" aria-pressed="true"><i></i>내 매매</button>
+   <button data-layer="ref" aria-pressed="true"><i></i>기준 전략</button>
+   <span><b class="pos">B</b> 매수　<b class="neg">S</b> 매도　<b>×</b> 자동 청산</span>
+  </div>
+  <div id="plot"><svg id="chart" role="img" aria-label="종가까지 공개된 일봉과 거래량"></svg><div id="tip" hidden></div></div>
+  <div id="selection" hidden></div>
+ </article>
+ <aside class="card" id="panel">
+  <div id="stage">
+   <div class="stageHead"><span id="stageLabel">거래일</span><span id="date"></span></div>
+   <div class="days"><b id="day"></b><span>/ 50일</span></div>
+   <div class="track"><div id="progress"></div></div>
+  </div>
+  <div id="account">
+   <div class="label" id="equityLabel">총 자산</div>
+   <div class="balance"><strong id="equity"></strong><b id="profit"></b></div>
+   <dl id="stats"></dl>
+   <div id="insights" hidden></div>
+  </div>
+  <div id="orders">
+   <div class="label">주문 비중 <button id="sizeHelp" aria-label="주문 비중 안내"><i data-icon="info"></i></button></div>
+   <div class="sizes"><button data-size="25">25%</button><button data-size="50">50%</button><button data-size="75">75%</button><button data-size="100" aria-pressed="true">100%</button></div>
+   <div class="actions">
+    <button data-action="buy"><i data-icon="up"></i>매수</button>
+    <button data-action="sell"><i data-icon="down"></i>매도</button>
+    <button data-action="hold"><i data-icon="hold"></i>홀드</button>
+   </div>
+   <div id="hint"><i data-icon="clock"></i><span>선택하면 다음 거래일 시가에 체결됩니다</span></div>
+  </div>
+  <div id="finish" hidden><button id="again">다음 게임 <i data-icon="next"></i></button></div>
+ </aside>
+ <section class="card" id="timing" hidden></section>
+ <section class="card" id="analysis" hidden></section>
+ <section class="card" id="journal">
+  <div class="sectionHead"><h2><i data-icon="book"></i>매매 일지 <span id="count">0</span></h2><label><input type="checkbox" id="only">체결만 보기</label></div>
+  <div id="rows"></div>
+ </section>
+ <footer><b id="cycle"></b><div id="source"></div><span>모의투자용 과거 데이터</span><span>거래 비용 편도 0.1%</span></footer>
+</main>
+<div id="notice" role="status" aria-live="polite"></div>
+<dialog><div class="sectionHead"><h2 id="dialogTitle"></h2><button id="close" aria-label="닫기"><i data-icon="close"></i></button></div><div id="content"></div></dialog>
+</body>
+</html>

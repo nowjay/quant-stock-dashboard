@@ -943,13 +943,14 @@ a.nw:hover{border-color:var(--line);box-shadow:var(--shadow-md)}
 
 /* 화면 전환 (홈 ↔ 종목 분석) */
 .vnav{display:flex;gap:2px;background:var(--hair);border-radius:11px;padding:3px;margin-left:10px}
-.vnav button{
+.vnav :is(button,a){
   height:30px;padding:0 12px;border-radius:9px;font-size:12.5px;font-weight:700;color:var(--muted);
   display:inline-flex;align-items:center;gap:6px;white-space:nowrap;transition:.13s;
 }
-.vnav button [data-lucide]{width:14px;height:14px}
-.vnav button:hover{color:var(--ink-2)}
-.vnav button.on{background:#fff;color:var(--blue-ink);box-shadow:var(--shadow)}
+.vnav :is(button,a) [data-lucide]{width:14px;height:14px}
+.vnav :is(button,a):hover{color:var(--ink-2)}
+.vnav :is(button,a).on{background:#fff;color:var(--blue-ink);box-shadow:var(--shadow)}
+.vnav a{text-decoration:none}
 .vnav .vn-s{display:none}
 body[data-view="home"] .main,body[data-view="home"] .aside{display:none}
 body[data-view="stock"] .home{display:none}
@@ -1264,7 +1265,7 @@ body.fs-lock{overflow:hidden}
 @media (max-width:560px){
   .logo-t{display:none}
   .vnav{margin-left:2px}
-  .vnav button{padding:0 10px}
+  .vnav :is(button,a){padding:0 10px}
   .vnav .vn-l{display:none} .vnav .vn-s{display:inline}
   .tk-card{width:164px;grid-template-columns:minmax(0,1fr) 52px}
   .tk-card .spk{width:52px}
@@ -1650,7 +1651,7 @@ body.modal-lock{overflow:hidden}
 /* 터치 영역 — 손가락으로 누르는 버튼은 최소 36~44px */
 @media (max-width:900px), (pointer:coarse){
   .icon-btn{width:40px;height:40px}
-  .vnav button{height:34px}
+  .vnav :is(button,a){height:34px}
   .tabs button{height:38px;font-size:13px}
   .mkt button{height:32px;padding:0 12px;font-size:12px}
   .wl-row .star{width:40px;height:40px}
@@ -1947,9 +1948,9 @@ body[data-view="learn"] .main,body[data-view="learn"] .aside,body[data-view="lea
   .lr-foot .lr-done{grid-column:1/-1;grid-row:1;width:100%}
   .lr-foot > span:empty{display:none}
   .lr-cards{grid-template-columns:minmax(0,1fr)}
-  /* 화면 전환 버튼이 세 개 — 좁은 화면에서는 글자만 */
-  .vnav button [data-lucide]{display:none}
-  .vnav button{padding:0 12px}
+  /* 화면 전환 메뉴 — 좁은 화면에서는 글자만 */
+  .vnav :is(button,a) [data-lucide]{display:none}
+  .vnav :is(button,a){padding:0 12px}
 }
 
 /* ============================================================
@@ -2063,3 +2064,88 @@ body[data-view="learn"] .main,body[data-view="learn"] .aside,body[data-view="lea
   .wb-l{display:inline;flex:none;font-size:10.5px;font-weight:700;color:var(--muted)}
   .wb-sum.mv{margin-left:0}
 }
+
+@media(max-width:800px){
+  .topbar .logo-t,.vnav .vn-l{display:none}
+  .vnav .vn-s{display:inline}
+  .topbar .vnav :is(button,a){padding:0 8px}
+}
+@media(max-width:600px){
+  .topbar .vnav [data-lucide],.topbar .feed-pill span:not(.led){display:none}
+  .topbar{gap:4px}
+}
+@media(max-width:410px){
+  .topbar .logo{display:none}
+  .topbar .vnav :is(button,a){padding:0 6px}
+  .topbar .feed-pill{padding:0 4px}
+  .topbar .icon-btn{width:34px}
+}
+
+/* 일봉 기술점수 순위 */
+.ranking{display:none;grid-column:1/-1;width:100%;max-width:1180px;margin:auto;min-width:0;overflow:hidden}
+body[data-view=ranking] .ranking{display:block}
+body[data-view=ranking] :is(.main,.aside,.home){display:none}
+@media(min-width:901px){body[data-view=ranking] .side{display:none}}
+.rank-summary,.rank-controls,.rank-metrics,#rank-market{display:flex;align-items:center}
+.rank-summary{justify-content:space-between;gap:16px;padding:26px 30px 20px;flex-wrap:wrap}
+.rank-summary h1{margin:0;font-size:23px;letter-spacing:-.04em}
+.rank-summary p,#rank-state,.rank-guide{font-size:12px;color:#626f82;margin:6px 0 0}
+.rank-metrics{gap:22px;color:var(--ink-2);font-size:12px}
+.rank-metrics span+span{padding-left:22px;border-left:1px solid var(--line)}
+.rank-metrics b{display:block;font-size:21px;color:var(--ink);line-height:1.3}
+.rank-metrics span+span b,.rank-score b{color:var(--blue-ink)}
+.rank-controls{gap:10px;flex-wrap:wrap;padding:0 30px}
+#rank-market{border-radius:10px;padding:3px;background:var(--hair)}
+#rank-market button{padding:8px 16px;border-radius:8px;font-weight:700;color:var(--ink-2)}
+#rank-market button[aria-pressed=true]{background:white;box-shadow:var(--shadow);color:var(--blue-ink)}
+.rank-controls :is(input,select){border:1px solid var(--line);height:38px;border-radius:10px;color:var(--ink);padding:0 11px;background:white;font:inherit;font-size:13px}
+.rank-controls input{margin-left:auto;width:240px}
+#rank-state{padding:9px 30px 14px}
+.rank-grid{display:grid;grid-template-columns:52px minmax(0,1fr) 112px 132px 101px 110px 114px;align-items:center;width:100%;gap:10px;text-align:right;padding:13px 30px}
+.rank-head{background:#f6f8fa;color:#586779;font-size:12px;font-weight:600}
+.rank-grid>:nth-child(-n+2){text-align:left}
+.rank-grid>span:nth-child(3){text-align:center}
+.rank-row{font-size:14px;border-bottom:1px solid var(--hair);font-variant-numeric:tabular-nums}
+.rank-row:hover,.rank-row:focus-visible{background:#f4f8ff;outline-offset:-2px}
+.rank-no,.rank-date,.rank-signals,.rank-stock small{color:#627083;font-size:12px}
+.rank-row:nth-child(-n+3) .rank-no{font-weight:800;color:var(--blue-ink)}
+.rank-stock{overflow-wrap:anywhere}
+.rank-stock b,.rank-stock small,.rank-date small,.rank-score small{display:block}
+.rank-stock small{margin-top:3px;font-size:11px}
+.rank-date small,.rank-score small{color:#985d09;font-size:11px}
+.rank-score b{font-size:17px}
+.rank-score i{display:block;background:var(--blue-weak);border-radius:4px;width:70px;height:4px;margin:5px auto 0}
+.rank-score i i{background:var(--blue);margin:0}
+.rank-price,.rank-change{font-weight:700}
+.rank-guide{padding:15px 30px 22px}
+.rank-empty{text-align:center;color:var(--ink-2);padding:48px 12px}
+@media(max-width:980px){
+ .topbar .vnav .vn-l{display:none}.topbar .vnav .vn-s{display:inline}
+ .rank-grid{grid-template-columns:34px minmax(0,1fr) 80px 95px 80px 75px 94px}
+}
+@media(max-width:790px){
+ .rank-summary{padding:18px 16px 14px;gap:10px}
+ .rank-summary h1{font-size:19px}
+ .rank-summary p,.rank-guide,#rank-state{font-size:11px}
+ .rank-metrics{gap:14px}.rank-metrics b{display:inline;margin-left:6px;font-size:15px}
+ .rank-metrics span+span{padding-left:14px}
+ .rank-controls{padding:0 14px;gap:7px}
+ #rank-market{flex:1 0 100%}#rank-market button{flex:1;white-space:nowrap;padding:8px 4px}
+ .rank-controls input{flex:1;min-width:0;width:130px}
+ #rank-state,.rank-guide{padding:10px 14px}
+ .rank-head{display:none}
+ .rank-row{grid-template-columns:21px 1fr 46px auto;gap:3px 7px;font-size:12px;padding:12px;border-top:1px solid var(--hair);border-bottom:0}
+ .rank-stock,.rank-score,.rank-no{grid-row:1/3}
+ .rank-stock{grid-column:2}.rank-score{grid-column:3}.rank-score i{width:42px}
+ .rank-signals{display:none}
+ .rank-price,.rank-change{grid-column:4}
+ .rank-date{grid-column:2/5;text-align:left;font-size:10px}
+ .rank-date small{display:inline;margin-left:5px}
+}
+@media(max-width:470px){
+ .topbar .logo,.topbar .feed-pill{display:none}
+ .topbar{padding-inline:6px;gap:2px}
+ .topbar .vnav :is(button,a){padding:0 6px}
+ .topbar .icon-btn{width:31px}
+}
+@media(max-width:350px){.topbar .vnav :is(button,a){padding:0 4px}}

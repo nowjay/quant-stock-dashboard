@@ -87,8 +87,9 @@
   const state = {
     code: '005930', tf:'1D', tab:'watch', mkt:'ALL', q:'', panel:'analysis',
     view: (function () {
+      if (location.hash === '#ranking') return 'ranking';
       if (QT.Learn && QT.Learn.wantsView()) return 'learn';                // #learn/<주제> 링크로 들어온 경우
-      try { const v = localStorage.getItem(VIEW_KEY); return v === 'stock' || v === 'learn' ? v : 'home'; } catch (e) { return 'home'; }
+      try { const v = localStorage.getItem(VIEW_KEY); return v === 'stock' || v === 'learn' || v === 'ranking' ? v : 'home'; } catch (e) { return 'home'; }
     })(),
     mcCat:'', mcMore:false, earnMore:false, newsCat:'',
     watchlist: (function () {
@@ -1681,7 +1682,7 @@
 
   /* ---------------- 화면 전환 (홈 · 종목 분석 · 주식 공부) ---------------- */
   function setView(v){
-    if (v !== 'home' && v !== 'stock' && v !== 'learn') return;
+    if (v !== 'home' && v !== 'stock' && v !== 'learn' && v !== 'ranking') return;
     const changed = state.view !== v;
     state.view = v;
     document.body.dataset.view = v;
@@ -1703,9 +1704,12 @@
     } else {
       if (isFs()) setFs(false);
       if (v === 'home'){ if (QT.Home) QT.Home.render(); if (QT.WatchBoard) QT.WatchBoard.render(); }
+      else if (v === 'ranking') QT.Ranking.show();
       else if (QT.Learn) QT.Learn.show();
     }
     /* 공부 화면을 벗어나면 주소의 #learn/<주제> 를 지운다 (새로고침 때 공부 화면으로 되돌아가지 않도록) */
+    if (v === 'ranking') history.replaceState(null,'',location.pathname + location.search + '#ranking');
+    else if (location.hash === '#ranking') history.replaceState(null,'',location.pathname + location.search);
     if (v !== 'learn' && /^#learn(\/|$)/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
     if (changed) window.scrollTo(0, 0);
   }
@@ -2097,6 +2101,7 @@
       held:function () { return pos.items; }, select:select, openPanel:openPanel, posOf:posOf, tip:tip
     });
     if (QT.Screener) QT.Screener.init({ select:select, refresh:renderList, current:function () { return state.code; } });
+    window.addEventListener('hashchange',function(){ if(location.hash==='#ranking')setView('ranking'); });
     if (QT.Learn) QT.Learn.init({ go:goFromLearn });
     setView(state.view);                              // 종목 분석 화면이면 여기서 차트를 만든다
     /* 시장 스냅샷(예상치 · 이번 주 확정 일정)이 도착하면 매크로 탭 일정도 다시 그린다 */
@@ -2104,11 +2109,18 @@
       if (kind === 'snapshot' && state.panel === 'macro'){ renderMacroList(); renderEarnings(); }
       if (kind === 'snapshot' || kind === 'live'){
         refreshMarket();
+        if (state.view==='ranking') QT.Ranking.refresh();
         if (QT.Screener && QT.Screener.cfg.on) QT.Screener.tick($('#wl'), state.tab, state.mkt, state.watchlist);
       }
     });
     $('#wl').innerHTML = '<div class="loading">종목 데이터를 불러오는 중…</div>';
     M.init().then(function (meta) {
+      QT.Ranking.init(function(code){
+        state.tf='1D';
+        $$('#tf-seg button').forEach(b=>b.classList.toggle('on',b.dataset.tf==='1D'));
+        select(code);
+        openPanel('analysis');
+      });
       QT.Search.build(M.UNIVERSE.map(function (s) {
         return { c:s.code, n:s.name, e:s.en, m:s.market, t:s.type, cur:s.cur };
       }));
