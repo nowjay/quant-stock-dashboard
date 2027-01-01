@@ -1,12 +1,5 @@
-# GitHub Pages 배포
-#   공공데이터포털 '금융위원회_주식시세정보'로 국내 전 종목 일봉(assets/data/krx/)을 만들어 사이트와 함께 올립니다.
-#   · 종목별 일봉 파일은 커밋하지 않습니다 — 매일 수천 개 파일을 다시 쓰면 저장소가 계속 불어나기 때문.
-#     받은 날짜별 원본은 actions/cache(.cache/krx)에 보관해 다음 배포 때 새 날짜만 받습니다.
-#   · 서비스키: 저장소 Settings → Secrets → Actions 의 DATA_GO_KR_KEY (없으면 번들 데이터만으로 배포)
-#   · 미국 주식(S&P500 · NASDAQ-100 · 대표 종목 + SPY · QQQ)은 nasdaq.com 일봉 5년치를 같은 방식으로 assets/data/us/ 에 만든다
-#     (원본은 actions/cache 의 .cache/us — 다음 배포부터는 마지막 날짜 근처만 받는다)
-#   · Pages 소스가 'GitHub Actions' 여야 합니다 (Settings → Pages → Build and deployment → Source).
-#   · 실행 시점: main 푸시 · build-data 수집 직후 · 평일 공공데이터 게시(전 영업일 시세, 오후 1시 이후) 뒤 · 수동
+# 국내 · 미국 정규장 마감 일봉과 점수를 생성한 뒤 함께 배포한다.
+# 원본은 Actions 캐시에 보관하며 배포 검증을 통과하지 못하면 기존 공개본을 유지한다.
 name: pages
 
 on:
@@ -18,7 +11,14 @@ on:
     branches: [main]
   schedule:
     - cron: '40 4 * * 1-5'          # 13:40 KST
-    - cron: '30 8 * * 1-5'          # 17:30 KST (게시가 늦은 날 대비)
+    - cron: '52 15 * * 1-5'
+      timezone: 'Asia/Seoul'
+    - cron: '30 17 * * 1-5'
+      timezone: 'Asia/Seoul'
+    - cron: '25 16 * * 1-5'
+      timezone: 'America/New_York'
+    - cron: '25 18 * * 1-5'
+      timezone: 'America/New_York'
   workflow_dispatch:
 
 permissions:
@@ -48,6 +48,12 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: 정규장 마감일 결정 (휴장 · 조기 폐장 · 서머타임)
+        run: |
+          python -m pip install --disable-pip-version-check exchange-calendars==4.13.5
+          python tools/verify_close.py
+          python tools/market_close.py dates
+
       - name: 공공데이터 캐시 복원
         uses: actions/cache/restore@v4
         with:
@@ -55,16 +61,11 @@ jobs:
           key: krx-${{ github.run_id }}
           restore-keys: krx-
 
-      - name: 공공데이터 일봉 생성
+      - name: 국내 일봉 생성 (금융위원회 · 네이버 증권 정규장)
         id: krx
         env:
           TZ: Asia/Seoul
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
-        # · 서비스키가 없으면 건너뛴다(0) → 번들 데이터만으로 배포
-        # · API 를 부르지 못해도 받아 둔 날짜(.cache/krx)가 있으면 그것으로 만든다(0, 경고)
-        # · 키가 있는데 하나도 만들지 못하면 실패(1) → 여기서 멈춰 배포하지 않는다. 국내 일봉이 빠진 사이트를 올리느니
-        #   직전 배포를 그대로 두는 편이 낫다 (2026-10-14: 시간 초과 한 번에 일봉 0개로 배포된 적이 있다)
-        # · 새로 받은 날짜가 있으면 changed=true 를 남긴다 → 그때만 캐시 저장 (실패 · 취소로 끝나도 저장)
         run: python3 tools/build_krx.py
 
       - name: 미국 일봉 캐시 복원
@@ -76,19 +77,18 @@ jobs:
 
       # SEPA 의 1년 상대강도(RS 백분위) · 52주 고저 · 200일선과 과거 검증에 쓰는 미국 5년치 일봉 (tools/build_us_daily.py)
       # 처음에는 20분 안팎, 캐시가 있으면 몇 분. 네트워크 시간 상한(--budget 1200초)을 넘기면 받은 만큼만으로 만들고, 캐시에 남겨 다음 배포가 이어 받는다.
-      # 실패해도 배포는 계속한다 — 이 폴더가 없으면 미국 종목은 번들 일봉(history.json)으로 동작
       - name: 미국 일봉 생성
         id: us
-        continue-on-error: true
         timeout-minutes: 30
         run: python3 tools/build_us_daily.py --budget 1200
 
       # 스크리너가 일봉 파일 수천 개를 받지 않고 전 종목을 평가하도록, 같은 채점 코드(assets/core)를 node 로 돌려
       # krx/screen.json 하나로 만든다 (약 10초). 미국도 us/screen.json 으로 (SEPA · RS 분위표 포함)
-      # 실패해도 배포는 계속한다 — 이 파일이 없으면 스크리너는 시가총액 상위만 평가
       - name: 스크리너 전 종목 점수 사전 계산
-        continue-on-error: true
         run: node tools/build_screen.js
+
+      - name: 양 시장의 종가 · 일봉 · 기술점수 일치 검증
+        run: python tools/market_close.py verify
 
       - name: 공공데이터 캐시 저장
         if: always() && steps.krx.outputs.changed == 'true'

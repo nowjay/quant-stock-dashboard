@@ -4,7 +4,7 @@
   · 주식 : GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2   (KOSPI · KOSDAQ 전 종목)
   · ETF  : GetSecuritiesProductInfoService_V2/getETFPriceInfo_V2   ('금융위원회_증권상품시세정보' 활용신청 시에만)
   · 지금 신청한 키는 V2 주소에만 등록됩니다. 예전에 받은 키를 위해 V1 주소도 차례로 시도합니다.
-  · 영업일 다음 날 오후 1시 이후에 전날 시세가 올라옵니다(T+1). 당일 시세는 토스증권 실시간 연결로 채웁니다.
+  · 영업일 다음 날 오후 1시 이후에 전날 시세가 올라옵니다(T+1). 장 마감 후 미게시분은 네이버 증권 정규장 시세로 보완합니다.
 
 동작
   1) 최근 약 2년(평일 520일)을 날짜별로 한 번씩 조회해 .cache/krx/<종류>/YYYYMMDD.json 에 보관
@@ -26,6 +26,7 @@ API 를 부르지 못할 때 (시간 초과 · 키 문제 · 일일 한도)
 검증: python3 tools/verify_krx.py
 """
 import json, os, shutil, subprocess, sys, time
+import market_close as close
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, unquote
@@ -317,7 +318,47 @@ def build_bars(code, days, table, missing):
     return out
 
 
-def main():
+def supplement(table, sessions):
+    """Store provisional closes separately so publication by FSC always takes priority."""
+    official = max(d for d, rows in table.items() if any(r[10] != 'ETF' for r in rows.values()))
+    wanted = [d.replace('-', '') for d in sessions if d.replace('-', '') > official]
+    if not wanted:
+        return set()
+    prior = table[official]
+    codes = sorted(prior)
+    added = set()
+    for day in wanted:
+        cache = read_cache('close', day)
+        rows = dict(cache['rows']) if cache else {}
+        if day == wanted[-1]:
+            snapshot = close.kr_snapshot(codes, day)
+            rows.update({code:bar+prior[code][9:] for code,bar in snapshot.items()})
+        # A missed run can leave a gap between the official history and today's snapshot.
+        # Backfill from daily bars with an overlapping adjusted prior close.
+        if not rows:
+            previous = max(d for d, r in table.items() if r and d<day)
+            def recover(code):
+                bars = close.history(code, previous, day, foreign=False)
+                time.sleep(.22)
+                if previous not in bars or day not in bars:
+                    return code,None
+                bar = bars[day]
+                base = bars[previous][3]
+                diff = bar[3]-base
+                return code,bar+[diff,100*diff/base,0,prior[code][8],*prior[code][9:]]
+            with ThreadPoolExecutor(4) as pool:
+                rows = {code:r for code,r in pool.map(recover,codes) if r}
+        if len(rows)<0.9*len(prior):
+            raise RuntimeError(f'{day} 국내 정규장 종가 부족 {len(rows)}/{len(prior)}')
+        table[day] = {**rows, **table.get(day, {})}
+        if not cache or rows != cache['rows']:
+            write_cache('close',day,rows)
+        added.add(day)
+        print(f'네이버 증권 정규장 {day} · {len(rows)}종목 (금융위원회 게시 전)')
+    return added
+
+
+def main(sessions=None):
     key = service_key()
     if not key:
         print('::warning::DATA_GO_KR_KEY 가 없어 공공데이터 일봉을 건너뜁니다 (배포본은 번들 데이터로 동작)')
@@ -351,9 +392,12 @@ def main():
         s, e = stock.get(d), etf.get(d)
         if s is None and e is None:
             continue
-        table[d] = dict(s or {}, **(e or {}))
-    missing = [d for d in days if stock.get(d) is None]
-    trading = [d for d in days if table.get(d)]
+        if not sessions or d<=sessions[-1].replace('-', ''):
+            table[d] = dict(s or {}, **(e or {}))
+    official = max((d for d in table if stock.get(d)), default=None)
+    extra = supplement(table,sessions) if sessions and official else set()
+    missing = [d for d in days if stock.get(d) is None and d not in extra]
+    trading = sorted(d for d, rows in table.items() if rows)
     if not trading:
         print('::error::받은 시세가 없습니다')
         return 1
@@ -367,6 +411,9 @@ def main():
     os.makedirs(os.path.join(tmp, 'd'))
     items, n = {}, 0
     codes = set(latest)
+    if extra:
+        # Retain suspended issues at their real last date, never invent a new daily candle.
+        codes.update(table[official])
     if etf_days and etf_days[-1] != last:
         codes |= {c for c, r in table[etf_days[-1]].items() if r[10] == 'ETF'}
     for code in sorted(codes):
@@ -390,7 +437,8 @@ def main():
         'updated': datetime.now(KST).isoformat(timespec='seconds'),
         'basDt': '%s-%s-%s' % (last[:4], last[4:6], last[6:]),
         'first': '%s-%s-%s' % (trading[0][:4], trading[0][4:6], trading[0][6:]),
-        'source': '공공데이터포털 금융위원회_주식시세정보' + (' · 증권상품시세정보' if etf_days else ''),
+        'source': '공공데이터포털 금융위원회_주식시세정보' + (' · 증권상품시세정보' if etf_days else '') + (' · 네이버 증권 정규장' if extra else ''),
+        'provisional': sorted(extra),
         'etf': bool(etf_days),
         'count': n,
         'items': items
@@ -402,10 +450,10 @@ def main():
 
     # 창 밖으로 밀려난 날짜 캐시 정리
     keep = set(days)
-    for kind in ('stock', 'etf'):
+    for kind in ('stock', 'etf', 'close'):
         folder = os.path.join(CACHE, kind)
         for name in os.listdir(folder) if os.path.isdir(folder) else []:
-            if name.endswith('.json') and name[:8] not in keep:
+            if name.endswith('.json') and (official and name[:8] <= official if kind=='close' else name[:8] not in keep):
                 os.remove(os.path.join(folder, name))
 
     print('완료: 기준일 %s · %d종목 (ETF %s) · 거래일 %d일%s' % (
@@ -422,7 +470,8 @@ def main():
 
 if __name__ == '__main__':
     try:
-        code = main()
+        sessions = os.environ.get('KR_SESSIONS')
+        code = main(sessions.split(',') if sessions else close.sessions('XKRX'))
     finally:
         # 실패로 끝나도 그때까지 받은 날짜는 캐시에 남기도록 (GitHub Actions)
         if os.environ.get('GITHUB_OUTPUT'):

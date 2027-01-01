@@ -499,7 +499,7 @@ window.QT = window.QT || {};
 
   /* ---------- 데이터 로딩 ---------- */
   function jget(path){
-    return fetch(path, { cache:'default' }).then(function (r) {
+    return fetch(path, { cache:/\/(krx|us)\//.test(path) ? 'no-cache' : 'default' }).then(function (r) {
       if (!r.ok) throw new Error(path + ' HTTP ' + r.status);
       return r.json();
     });

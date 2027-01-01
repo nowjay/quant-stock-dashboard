@@ -675,13 +675,14 @@
         : { text:'분봉 시뮬레이션', real:false, title:'일봉에서 만든 가상의 분봉입니다. 토스증권을 연결하면 실제 1분봉으로 바뀝니다.' };
     }
     const asOf = kx ? kx.basDt : '';
-    if (rs === 'krx') return { text:'공공데이터 일봉', real:true,
-      title:'공공데이터포털 금융위원회_주식시세정보 (' + asOf + ' 기준 · 수정주가). 전 영업일 시세가 다음 날 오후 1시 이후 갱신됩니다.' };
-    if (rs === 'krx+toss') return { text:'공공데이터 + 토스 실시간', real:true,
-      title:'과거 일봉은 공공데이터포털 금융위원회_주식시세정보(' + asOf + '까지), 그 이후 거래일과 실시간 체결은 토스증권 Open API 입니다.' };
+    const dailySource = kx && kx.source || '금융위원회 주식시세정보';
+    if (rs === 'krx') return { text:dailySource.includes('네이버') ? '국내 정규장 일봉' : '공공데이터 일봉', real:true,
+      title:dailySource + ' (' + asOf + ' 기준 · 수정주가). 금융위원회 게시 전에는 네이버 증권 종가로 보완합니다.' };
+    if (rs === 'krx+toss') return { text:'국내 일봉 + 토스 실시간', real:true,
+      title:dailySource + ' (' + asOf + '까지), 그 이후 거래일과 실시간 체결은 토스증권 Open API 입니다.' };
     const us = M.usMeta ? M.usMeta() : null;
-    if (rs === 'us') return { text:'미국 일봉 (5년)', real:true, title:'nasdaq.com 일봉 — S&P500 · NASDAQ-100 · 대표 종목 최대 5년치 (' + (us ? us.basDt : '') + ' 기준, 배포 때 갱신).' };
-    if (rs === 'us+toss') return { text:'미국 일봉 + 토스 실시간', real:true, title:'과거 일봉은 nasdaq.com 5년치(' + (us ? us.basDt : '') + '까지), 그 이후 거래일과 실시간 체결은 토스증권 Open API 입니다.' };
+    if (rs === 'us') return { text:'미국 일봉 (5년)', real:true, title:'네이버 증권 · Nasdaq 일봉 — S&P500 · NASDAQ-100 · 대표 종목 최대 5년치 (' + (us ? us.basDt : '') + ' 기준, 배포 때 갱신).' };
+    if (rs === 'us+toss') return { text:'미국 일봉 + 토스 실시간', real:true, title:'과거 일봉은 네이버 증권 · Nasdaq 최대 5년치(' + (us ? us.basDt : '') + '까지), 그 이후 거래일과 실시간 체결은 토스증권 Open API 입니다.' };
     if (rs === 'toss') return { text:'토스증권 일봉', real:true, title:'토스증권 Open API 에서 방금 받은 실제 일봉입니다.' };
     if (snap && snap.real) return { text:'실제 일봉', real:true, title:'네이버 금융 / Yahoo Finance 에서 수집한 실제 일봉입니다.' };
     return { text:'시뮬레이션 경로', real:false, title:'최근 종가는 실제 값이며, 과거 경로는 시뮬레이션입니다.' };

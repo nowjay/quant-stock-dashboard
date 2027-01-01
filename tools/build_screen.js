@@ -22,7 +22,7 @@
      { updated, basDt, count, skipped, rsq:[99개] | null, rsN:분위표 표본 수,
        items:{ 코드:{ s:스크리너 원점수, ta:일봉 기술적 분석 원점수, t:마지막 봉 시각, q:'high'|'mid', g:목표가 상승여력(%), tg:[좋은 태그],
                       sp:{ k:SEPA 판정, n:TT 충족 수, r:RS, pv:피봇, d:피봇 대비(%), b:돌파 후 거래일 } } } }
-   실패해도 배포는 계속된다 (워크플로 continue-on-error) — 이 파일이 없으면 스크리너는 예전처럼 시가총액 상위만 평가한다
+   배포 시 market_close.py 가 점수와 마감일을 검증한다
    ============================================================= */
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
@@ -85,15 +85,18 @@ function build(dir, now, cur){
     return files[code];
   }
   /* SEPA 상대강도 분위표 — 주식 전 종목의 RS 원점수 */
+  // Keep stale candles in the chart archive, out of scores and RS percentiles.
+  const current = it => !it.dt || it.dt === quotes.basDt;
   const raws = [];
   Object.keys(quotes.items).forEach(function (code) {
-    if (quotes.items[code].t !== 'stock') return;
+    if (!current(quotes.items[code]) || quotes.items[code].t !== 'stock') return;
     const rows = rowsOf(code);
     if (Array.isArray(rows)){ const r = QT.Sepa.rsRaw(rows.map(function (x) { return x[4]; })); if (r != null) raws.push(r); }
   });
   const rsq = QT.Sepa.quantiles(raws);
   Object.keys(quotes.items).sort().forEach(function (code) {
     const it = quotes.items[code];
+    if (!current(it)){ skipped++; return; }
     const st = { code:code, name:it.n, market:it.m, type:it.t, cur:cur || 'KRW' };
     const rows = rowsOf(code);
     delete files[code];

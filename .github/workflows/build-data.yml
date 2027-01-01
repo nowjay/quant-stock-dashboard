@@ -1,7 +1,7 @@
 # 시세 · 일정 · 뉴스 데이터 수집
 #   tools/build_*.py 를 GitHub 러너에서 실행하고 바뀐 assets/data/*.json 을 같은 브랜치에 커밋합니다.
 #   · 수동 실행: Actions → build-data → Run workflow (기본 브랜치에 이 파일이 있어야 버튼이 보입니다)
-#   · 이 파일이나 수집기(tools/build_*.py)를 수정해 푸시하면 해당 브랜치에서 한 번 실행됩니다.
+#   · 번들 수집기(tools/build_*.py)를 수정해 푸시하면 해당 브랜치에서 한 번 실행됩니다.
 #   · 예약 실행(기본 브랜치): 평일 한국장 중 3회 + 장 마감 직후 홈 대시보드 시세(markets),
 #     매일 06:40 KST 미국장 마감 뒤 시세 · 일정 · 뉴스 전체, 매주 월 07:20 KST 재무 · 가치분석(fundamentals, 약 15분).
 #     시각은 UTC 기준이며 GitHub 사정으로 늦어질 수 있습니다.
@@ -22,8 +22,10 @@ on:
         required: true
   push:
     paths:
-      - '.github/workflows/build-data.yml'
       - 'tools/build_*.py'
+      # 일봉 수집은 pages.yml 에서만 실행한다.
+      - '!tools/build_krx.py'
+      - '!tools/build_us_daily.py'
 
 permissions:
   contents: write
