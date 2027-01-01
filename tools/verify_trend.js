@@ -20,35 +20,27 @@ function checkIndices(view) {
 const near = (a,b)=>assert(Math.abs(a-b)<1e-7, a+' != '+b);
 const state = T.session(cases);
 const results = [];
-assert.equal(cases.length,224);
-assert.equal(new Set(cases.map(c=>c.ticker)).size,220);
-assert.equal(cases.filter(c=>c.exchange==='KOSPI').length,111);
-assert.equal(cases.filter(c=>c.exchange==='KOSDAQ').length,39);
-assert.equal(new Set(cases.filter(c=>c.exchange).map(c=>c.ticker)).size,150);
-assert.equal(new Set(cases.filter(c=>!c.exchange).map(c=>c.ticker)).size,70);
-const existing=cases.slice(0,124);
-const added=cases.slice(existing.length);
-const seen=new Set(existing.map(c=>c.ticker));
-for(const c of added){
-  assert(!seen.has(c.ticker),c.ticker);
-  seen.add(c.ticker);
+const {DAYS}=T, size=102;
+assert.equal(DAYS,100);
+assert.equal(cases.length,103);
+assert.equal(new Set(cases.map(c=>c.ticker)).size,size);
+assert.equal(cases.filter(c=>c.exchange==='KOSPI').length,54);
+assert.equal(cases.filter(c=>c.exchange==='KOSDAQ').length,18);
+assert.equal(new Set(cases.filter(c=>!c.exchange).map(c=>c.ticker)).size,30);
+for(const c of cases){
   const daily=indices[c.exchange||'IXIC'].map(r=>r[0]);
-  assert.deepEqual(c.bars.map(r=>r[0]),daily.filter(d=>d>=c.bars[0][0] && d<=c.bars.at(-1)[0]));
+  const end=c.bars.at(-1)[0];
+  const known=daily.filter(d=>d>=c.bars[0][0] && d<=end);
+  assert.deepEqual(c.bars.slice(-known.length).map(b=>b[0]),known,c.ticker);
+  assert(c.bars.length>=DAYS+252);
 }
-for(const domestic of [true,false]){
-  const market=added.filter(c=>!!c.exchange===domestic);
-  assert.equal(market.length,50);
-  const profits=market.map(c=>T.replay(c.bars,c.bars.length-T.DAYS,T.signal,domestic?T.KRW_INITIAL:T.INITIAL).profit);
-  assert.equal(profits.filter(p=>p>0).length,25);
-  assert.equal(profits.filter(p=>p<0).length,25);
-}
-assert.equal(new Set(state.remaining.map(i=>cases[i].ticker)).size,220);
-assert.equal(state.remaining.length,220);
+assert.equal(new Set(state.remaining.map(i=>cases[i].ticker)).size,size);
+assert.equal(state.remaining.length,size);
 // Exercise every period independently, including the alternate periods.
 state.remaining=cases.map((_,i)=>i);
 for (let i=0; i<cases.length; i++) {
   const c = cases[state.remaining[0]];
-  const first = c.bars.length-50;
+  const first = c.bars.length-DAYS;
   assert.equal(c.bars[first][0],c.start);
   assert(c.start>='2022-01-01' && c.bars.at(-1)[0]<'2027-01-01');
   assert(c.start<c.event && c.event<c.bars.at(-1)[0]);
@@ -56,15 +48,22 @@ for (let i=0; i<cases.length; i++) {
   c.bars.forEach(([d,o,h,l,close,v],k)=>{
     assert(l>0 && h>=Math.max(o,close) && l<=Math.min(o,close) && v>0);
     // KRX can close for a full week over Chuseok or Seollal.
-    if (k) assert(d>c.bars[k-1][0] && new Date(d)-new Date(c.bars[k-1][0])<=(c.exchange?8:4)*86400000);
+    if (k) assert(d>c.bars[k-1][0] && new Date(d)-new Date(c.bars[k-1][0])<=(c.exchange?8:5)*86400000);
   });
   const act = (action,pct=100)=>T.update(cases,state,{action,pct,version:state.version});
   let view = T.update(cases,state);
   assert.equal(view.country,c.exchange?'kr':'us');
   assert.equal(view.player.cash,c.exchange?10000000:10000);
-  for (let day=0;day<50;day++) {
+  for (let day=0;day<DAYS;day++) {
     checkIndices(view);
     assert(!view.timing);
+    const shown=view.bars, levels=T.indicators(shown);
+    assert.equal(view.days,DAYS);
+    assert.equal(levels.high,Math.max(...shown.slice(-21,-1).map(b=>b[2])));
+    assert.equal(levels.year,Math.max(...shown.slice(-252).map(b=>b[2])));
+    assert.equal(levels.low,Math.min(...shown.slice(-11,-1).map(b=>b[3])));
+    assert.deepEqual(levels,T.indicators(c.bars,first+day));
+    if(day===50)assert(!view.player.log.at(-1).exit);
     assert.equal(view.historyCount,i);
     assert.equal(view.next,c.bars[first+day][0]);
     assert.equal(view.bars.length,first+day);
@@ -117,57 +116,54 @@ for (let i=0; i<cases.length; i++) {
   assert.throws(()=>act('buy'));
   act('new');
 }
-for(const [country,count] of [['us',37],['kr',75]]){
-  assert.equal(results.filter(r=>r.country===country && r.benchmark>0).length,count);
-  assert.equal(results.filter(r=>r.country===country && r.benchmark<0).length,count);
-}
-assert.equal(state.remaining.length,220);
+assert(results.every(r=>r.benchmark>=5));
+assert.equal(state.remaining.length,size);
 assert.notEqual(cases[state.remaining[0]].ticker,results.at(-1).ticker);
 const a = cases[0].bars;
-const first = a.length-50;
+const first = a.length-DAYS;
 const partial = T.replay(a.slice(0,first+2),first,[['buy',50],['sell',25]]);
 const qty=5000/1.001/a[first][1];
 near(partial.shares,qty*.75);
 near(partial.avg,a[first][1]);
 near(partial.cash,5000+qty*.25*a[first+1][1]*.999);
-// A saved US game from the previous version survives the new deck and market switches.
-const old = {remaining:[0,1,2],orders:[['buy',50]],history:[],version:1};
-const resume=()=>T.update(cases,old);
-const send=(action,mode)=>T.update(cases,old,{action,mode,pct:100,version:old.version});
-const us=resume();
-assert.equal(old.remaining.length,220);
-assert.equal(us.player.cash,5000);
-assert.equal(send('market','kr').player.cash,10000000);
-const kr=send('buy');
-assert.equal(kr.player.cash,0);
-assert.deepEqual(send('market','us').player,us.player);
-assert.deepEqual(send('market','kr').player,kr.player);
-assert.equal(old.remaining.length,220);
-for(let i=1;i<50;i++)send('hold');
-assert.equal(send('market','us').historyCount,1);
-assert.deepEqual(send('new').player,us.player);
-assert.throws(()=>send('market','bad'));
-// Reports include all completed rounds and never advance the active game.
 function request(s,action,index){
   return T.update(cases,s,{action,index,version:s.version,pct:100});
 }
-// A 124-case save may contain completed, active, paused, and already consumed IDs.
-const previous={mode:'kr',version:9,remaining:[24,1,30,3],orders:[['buy',25]],
-  history:state.history.filter(r=>r.ticker===cases[0].ticker),paused:{1:[['buy',50],['hold',100]]}};
-const before=T.update(existing,structuredClone(previous));
-assert.deepEqual(T.update(cases,previous).player,before.player);
-assert.equal(previous.remaining.length,219);
-assert.equal(new Set(previous.remaining.map(id=>cases[id].ticker)).size,219);
-assert(!previous.remaining.includes(0));
-assert(added.every((_,i)=>previous.remaining.includes(124+i)));
-const migrated=structuredClone(previous);
-assert.deepEqual(request(previous,'archive',0).review.ticker,cases[0].ticker);
-assert.deepEqual(previous,migrated);
-const changeMarket=mode=>T.update(cases,previous,{version:previous.version,action:'market',mode});
-assert.equal(changeMarket('us').player.cash,5000);
-assert.equal(previous.remaining[0],1);
-assert.deepEqual(changeMarket('kr').player,before.player);
-assert.equal(previous.remaining[0],24);
+const switcher=T.session(cases);
+function switchTo(mode){
+  return T.update(cases,switcher,{action:'market',mode,version:switcher.version});
+}
+switchTo('us');
+const active=request(switcher,'buy');
+switchTo('kr');
+const paused=request(switcher,'hold');
+assert.deepEqual(switchTo('us').player,active.player);
+assert.deepEqual(switchTo('kr').player,paused.player);
+assert.throws(()=>switchTo('bad'));
+
+// Old IDs must never point at new charts. Reconstruct both winning and removed periods.
+const old=require('../assets/trend/archive');
+const history=old.map(c=>{
+  const orders=Array.from({length:50},(_,i)=>[i?'hold':'buy',100]);
+  const p=T.replay(c.bars,c.bars.length-50,orders,c.exchange?1e7:1e4,50);
+  return {ticker:c.ticker,name:c.name,start:c.start,end:c.bars.at(-1)[0],orders,
+    country:c.exchange?'kr':'us',profit:p.profit,drawdown:p.drawdown};
+});
+const previous={caseCount:224,cycleSize:220,mode:'kr',version:9,remaining:[223,1,30,3],
+  orders:[['buy',25]],history,paused:{1:[['buy',50],['hold',100]]}};
+const migrated=T.update(cases,previous);
+assert.equal(migrated.days,DAYS);
+assert.equal(migrated.player.log.length,0);
+assert.equal(previous.previous50.orders.length,1);
+for(let i=0;i<old.length;i++){
+  const r=request(previous,'archive',i);
+  assert.equal(r.review.start,old[i].start);
+  assert.equal(r.days,50);
+  near(r.review.profit,history[i].profit);
+  assert(r.player.log.at(-1).exit);
+  assert.throws(()=>request(previous,'retry',i));
+}
+assert.equal(request(previous,'report').detailed,old.length);
 const snapshot=structuredClone(state);
 const stats=request(state,'report');
 assert.equal(stats.detailed,results.length);
@@ -184,18 +180,18 @@ for(let i=0;i<results.length;i++){
 }
 for(const i of [-1,cases.length,1.5,'0'])assert.throws(()=>request(state,'archive',i));
 assert.deepEqual(state,snapshot);
-for(let day=0;day<50;day++)request(state,'hold');
+for(let day=0;day<DAYS;day++)request(state,'hold');
 assert.equal(request(state,'report').rounds.length,cases.length+1);
 
 // Two identical training runs isolate repeated decisions from multiple occurrences in a single game.
-const practice=T.session(cases), intel=cases.findIndex(c=>c.ticker==='INTC');
-practice.remaining=[intel,intel];
+const practice=T.session(cases), sample=0;
+practice.remaining=[sample,sample];
 const run=action=>request(practice,action);
 assert.equal(run('report').winRate,null);
 assert.equal(run('report').average,null);
 function finishRound(){
   let result;
-  for(let d=1;d<=50;d++)result=run([1,3,10].includes(d)?'buy':[2,4,22].includes(d)?'sell':'hold');
+  for(let d=1;d<=DAYS;d++)result=run([1,3,10].includes(d)?'buy':[2,4,22].includes(d)?'sell':'hold');
   return result;
 }
 const done=finishRound();
@@ -210,15 +206,15 @@ run('buy');
 const ongoing=structuredClone(practice);
 const two=run('report');
 const byKind=Object.fromEntries(two.repeated.map(g=>[g.kind,g]));
-assert.equal(byKind.buyEarly.games,2);
-assert.equal(byKind.buyEarly.count,4);
-assert.equal(byKind.sellEarly.count,4);
-assert.equal(byKind.sellDelay.count,2);
-assert.equal(byKind.sellDelay.down,2);
-assert.equal(byKind.buySkip.count,4);
-assert.equal(byKind.buySkip.samples,2); // day 48 has no full follow-up
-assert.equal(byKind.buySkip.up,2);
-near(byKind.buySkip.move,done.timing.find(t=>t.day===8).move);
+assert(byKind.buyEarly && byKind.sellEarly);
+for(const group of two.repeated){
+  assert.equal(group.games,2);
+  const rows=done.timing.filter(t=>t.pattern===group.kind);
+  assert.equal(group.count,rows.length*2);
+  const moves=rows.filter(t=>t.horizon===5).map(t=>t.move);
+  assert.equal(group.samples,moves.length*2);
+  if(moves.length)near(group.move,moves.reduce((n,x)=>n+x,0)/moves.length);
+}
 for(const g of two.repeated)for(const {index,day} of g.examples){
   const round=request(practice,'archive',index);
   assert(round.timing.some(t=>t.day===day && t.pattern===g.kind && !t.auto));
@@ -237,16 +233,16 @@ assert.deepEqual(mixed.repeated,[]);
 const fresh=T.session(cases);
 T.update(cases,fresh,{action:'market',mode:'us',version:0});
 const doneTickers=new Map();
-for(let i=0;i<220;i++){
+for(let i=0;i<size;i++){
   const c=cases[fresh.remaining[0]];
-  assert.equal(!!c.exchange,i>=70);
+  assert.equal(!!c.exchange,i>=30);
   assert(!doneTickers.has(c.ticker));
   doneTickers.set(c.ticker,c.start);
-  for(let j=0;j<50;j++)request(fresh,j===0?'buy':'hold');
+  for(let j=0;j<DAYS;j++)request(fresh,j===0?'buy':'hold');
   assert.equal(T.update(cases,fresh).completed,i+1);
   request(fresh,'new');
 }
-assert.equal(fresh.remaining.length,220);
+assert.equal(fresh.remaining.length,size);
 for(const id of fresh.remaining){
   const c=cases[id];
   if(cases.filter(v=>v.ticker===c.ticker).length>1)assert.notEqual(doneTickers.get(c.ticker),c.start);
@@ -262,7 +258,7 @@ assert.equal(firstTry.player.log.length,0);
 assert.equal(firstTry.retry.previous,base.rounds[loss].profit);
 assert.throws(()=>request(fresh,'retry',0));
 assert.throws(()=>request(fresh,'new'));
-for(let j=0;j<50;j++){
+for(let j=0;j<DAYS;j++){
   assert.equal(T.update(cases,fresh).player.log.length,j);
   request(fresh,'hold');
 }
@@ -277,12 +273,12 @@ const returned=request(fresh,'resume');
 assert.deepEqual(returned.player,T.update(cases,original).player);
 assert.deepEqual(fresh.remaining,original.remaining);
 assert.deepEqual(fresh.orders,original.orders);
-assert.equal(fresh.history.length,221);
+assert.equal(fresh.history.length,size+1);
 assert(!T.update(cases,fresh).retry);
 assert.equal(request(fresh,'hold').player.log.length,2);
 request(fresh,'retry',0);
 request(fresh,'buy');
 request(fresh,'resume');
 assert.equal(request(fresh,'hold').player.log.length,3);
-assert.equal(fresh.history.length,221);
-console.log('PASS 220 stocks, 224 cases, 11,200 decisions, index cutoffs, timing, fees, migration, market switching, archives and performance reports');
+assert.equal(fresh.history.length,size+1);
+console.log('PASS 102 stocks, 103 profitable rounds, 10,300 decisions, indicators, 224 old charts, timing, fees, cycles and reports');

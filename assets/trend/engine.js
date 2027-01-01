@@ -1,7 +1,7 @@
 'use strict';
 const Trend = (() => {
   const indices = typeof module==='undefined' ? trendIndices : require('./indices.js');
-  const DAYS = 50, INITIAL = 10000, FEE = 0.001;
+  const DAYS = 100, INITIAL = 10000, FEE = 0.001;
   const KRW_INITIAL = 10000000;
   const rate = (equity,initial=INITIAL) => (equity / initial - 1) * 100;
   const market = c => c.exchange ? 'kr' : 'us';
@@ -19,6 +19,12 @@ const Trend = (() => {
     return {signalDate:bars[i-1][0],close:bars[i-1][4],
       high:Math.max(...bars.slice(i-21,i-1).map(b=>b[2])),
       low:Math.min(...bars.slice(i-11,i-1).map(b=>b[3]))};
+  }
+  // The breakout and exit thresholds exclude the signal candle. The annual high includes it.
+  function indicators(bars, end=bars.length) {
+    const {high,low,close,signalDate}=levels(bars,end);
+    const year=end>=252 ? Math.max(...bars.slice(end-252,end).map(b=>b[2])) : null;
+    return {high,low,year,close,signalDate};
   }
   function signal(bars, i, invested) {
     const {close,high,low} = levels(bars,i);
@@ -64,7 +70,7 @@ const Trend = (() => {
           anchor=prior;
           tag='이탈 후 매도';
         } else tag=close<low?'저가 이탈 매도':'기준은 관망';
-        const horizon=Math.min(DAYS-day,5);
+        const horizon=Math.min(player.log.length-day,5);
         const row={day,date,price,tag,signalDate,close,high,low,
           mine:p.qty?{action,pct}:null,ref:ref?.action||null,
           relative:anchor?{day:anchor.day,diff:rate(price,anchor.price)}:null,
@@ -77,14 +83,14 @@ const Trend = (() => {
     }
     const last=player.log.at(-1);
     if(last.exit || benchmark.log.at(-1).exit) rows.push({
-      day:DAYS, date:last.date, price:last.close, auto:true,tag:'종가 자동 청산',
+      day:player.log.length, date:last.date, price:last.close, auto:true,tag:'종가 자동 청산',
       mine:last.exit?{action:'sell',pct:100}:null,ref:benchmark.log.at(-1).exit?'sell':null
     });
     return {trades,rows};
   }
 
   // Orders are chosen before bar i is exposed. Only the final session liquidates at close.
-  function replay(bars, start, orders, initial=INITIAL) {
+  function replay(bars, start, orders, initial=INITIAL, days=DAYS) {
     let cash = initial, shares = 0, avg = 0, peak = initial, drawdown = 0;
     const log = [];
     function trade(action, pct, price) {
@@ -112,7 +118,7 @@ const Trend = (() => {
       if (!['buy','sell','hold'].includes(action) || ![25,50,75,100].includes(pct)) throw Error('잘못된 주문입니다.');
       const [date, open,,, close] = bars[i];
       const row = trade(action, pct, open);
-      if (i-start === DAYS-1 && shares) row.exit = trade('sell',100,close);
+      if (i-start === days-1 && shares) row.exit = trade('sell',100,close);
       const equity = cash + shares * close;
       peak = Math.max(peak,equity);
       drawdown = Math.min(drawdown,(equity/peak-1)*100);
@@ -156,31 +162,29 @@ const Trend = (() => {
   }
   function session(cases) {
     const remaining=deck(cases);
-    return {caseCount:cases.length,cycleSize:remaining.length,remaining,mode:'all',orders:[],history:[],version:0};
+    return {days:DAYS,caseCount:cases.length,cycleSize:remaining.length,remaining,mode:'all',orders:[],history:[],version:0};
   }
   function migrate(cases,state){
-    if(state.cycleSize && state.caseCount===cases.length)return;
-    const size=new Set(cases.map(c=>c.ticker)).size;
-    const used=new Set();
-    for(const r of state.history.slice().reverse()){
-      if(r.retry)continue;
-      if(used.size===size)used.clear();
+    if(state.days===DAYS && state.caseCount===cases.length)return;
+    // Never reinterpret orders or numeric IDs from the old, shorter rounds.
+    const history=state.history;
+    if(state.days!==DAYS){
+      const {orders,remaining,paused,retry}=state;
+      if(orders.length || retry || Object.keys(paused||{}).length)
+        state.previous50={orders,remaining,paused,retry};
+      if(orders.length===50 && history[0] && !history[0].orders)history[0].orders=orders;
+    }
+    const tickers=new Set(cases.map(c=>c.ticker)), used=new Set();
+    for(const r of history.slice().reverse()){
+      if(r.retry || !tickers.has(r.ticker))continue;
+      if(used.size===tickers.size)used.clear();
       used.add(r.ticker);
     }
-    const [active,...rest]=state.remaining;
-    const keep=[];
-    for(const id of [active,...rest.filter(i=>state.paused?.[i])]){
-      const ticker=cases[id].ticker;
-      if(used.has(ticker) && !(id===active?state.orders:state.paused[id]).length)continue;
-      used.add(ticker);
-      keep.push(id);
-    }
-    const remaining=[...keep,...deck(cases,state.history,used)];
-    state.mode ??= 'all';
-    state.remaining=remaining.length?remaining:deck(cases,state.history);
-    if(!keep.length || keep[0]!==active)activate(cases,state,state.remaining);
-    state.caseCount=cases.length;
-    state.cycleSize=size;
+    if(used.size===tickers.size)used.clear();
+    const ids=deck(cases,history,used);
+    Object.assign(state,{days:DAYS,caseCount:cases.length,cycleSize:tickers.size,orders:[],
+      paused:{},retry:null,mode:state.mode||'all'});
+    activate(cases,state,ids);
   }
   function activate(cases,state,ids,last){
     const matches=id=>state.mode==='all'||market(cases[id])===state.mode;
@@ -193,26 +197,26 @@ const Trend = (() => {
     state.orders=state.paused[ids[0]]||[];
     delete state.paused[ids[0]];
   }
-  function view(cases, state) {
-    const {bars:full,...info} = cases[state.retry?.id ?? state.remaining[0]];
-    const start = full.length-DAYS;
+  function view(cases, state, archivedCase=null, days=DAYS) {
+    const {bars:full,...info} = archivedCase || cases[state.retry?.id ?? state.remaining[0]];
+    const start = full.length-days;
     const orders=state.retry?.orders ?? state.orders;
     const n = orders.length;
     const bars = full.slice(0,start+n);
     const country = market(info);
     const initial = country==='kr' ? KRW_INITIAL : INITIAL;
-    const player = replay(bars,start,orders,initial);
-    const result = {version:state.version, mode:state.mode, country, historyCount:state.history.length, player, bars,
+    const player = replay(bars,start,orders,initial,days);
+    const result = {days,version:state.version, mode:state.mode, country, historyCount:state.history.length, player, bars,
       indices:indexWindow(bars.at(-1)[0],country), next:full[start+n]?.[0]};
     result.total=state.cycleSize;
     result.completed=state.cycleSize-state.remaining.length+Number(state.orders.length===DAYS);
     result.markets=[...new Set(state.remaining.slice(Number(state.orders.length===DAYS)).map(i=>market(cases[i])))];
     if(state.retry)result.retry={previous:state.retry.previous};
-    if (n === DAYS) {
-      const benchmark = replay(bars,start,signal,initial);
+    if (n === days) {
+      const benchmark = replay(bars,start,signal,initial,days);
       const {trades,rows} = timingReview(bars,start,player,benchmark);
       result.timing = rows;
-      const passive = replay(bars,start,(_,i)=> i===start ? 'buy' : 'hold',initial);
+      const passive = replay(bars,start,(_,i)=> i===start ? 'buy' : 'hold',initial,days);
       const event = bars.findIndex(b=>b[0]===info.event);
       const eventReturn = (bars[event][4]/bars[event-1][4]-1)*100;
       const before = player.log[event-start-1];
@@ -230,19 +234,24 @@ const Trend = (() => {
 
   function record(r,orders) {
     const {ticker,name,country,start,end,profit,drawdown,benchmark,passive}=r;
-    return {ticker,name,country,start,end,profit,drawdown,benchmark,passive,orders};
+    return {days:DAYS,ticker,name,country,start,end,profit,drawdown,benchmark,passive,orders};
   }
   function findRound(cases,r) {
     return cases.findIndex(c=>c.ticker===r.ticker && c.start===r.start);
   }
+  function historicalCase(cases,r) {
+    if(r.days===DAYS)return cases[findRound(cases,r)];
+    const archive=typeof module==='undefined'?globalThis.trendArchive:require('./archive.js');
+    return archive?.[findRound(archive,r)];
+  }
   function archive(cases,state,index) {
     if (!Number.isInteger(index) || !state.history[index]) throw Error('기록을 찾을 수 없습니다.');
-    const r=state.history[index], id=findRound(cases,r);
-    if (id<0) throw Error('이 기록의 과거 일봉을 찾지 못했습니다.');
+    const r=state.history[index], c=historicalCase(cases,r), days=r.days||50;
+    if (!c) throw Error('이 기록의 과거 일봉을 찾지 못했습니다.');
     const legacy=!r.orders;
     // Old summaries have no order stream. Only show the reference trades and saved results.
-    const orders=legacy?Array.from({length:DAYS},()=>['hold',100]):r.orders;
-    const result=view(cases,{...state,retry:null,remaining:[id],orders});
+    const orders=legacy?Array.from({length:days},()=>['hold',100]):r.orders;
+    const result=view(cases,{...state,retry:null,orders},c,days);
     if(r.retry)result.retry={previous:r.previous};
     if (legacy) {
       const {initial}=result.player;
@@ -281,13 +290,13 @@ const Trend = (() => {
         if (r.profit<0)losses++;
         total+=r.profit;
       }
-      const id=findRound(cases,r);
-      const hasOrders=!!r.orders && id>=0;
+      const c=historicalCase(cases,r), days=r.days||50;
+      const hasOrders=!!r.orders && !!c;
       if(hasOrders && !r.retry){
         detailed++;
-        const {bars}=cases[id], first=bars.length-DAYS;
-        const initial=market(cases[id])==='kr'?KRW_INITIAL:INITIAL;
-        const {rows}=timingReview(bars,first,replay(bars,first,r.orders,initial),replay(bars,first,signal,initial));
+        const {bars}=c, first=bars.length-days;
+        const initial=market(c)==='kr'?KRW_INITIAL:INITIAL;
+        const {rows}=timingReview(bars,first,replay(bars,first,r.orders,initial,days),replay(bars,first,signal,initial,days));
         for(const t of rows){
           const kind=t.pattern;
           if(!kind)continue;
@@ -307,7 +316,7 @@ const Trend = (() => {
         }
       }
       return {name:r.name,start:r.start,end:r.end,profit:r.profit,country:r.country||'us',
-        retry:!!r.retry,previous:r.previous,ticker:r.ticker,benchmark:r.benchmark,hasOrders,available:id>=0};
+        retry:!!r.retry,previous:r.previous,ticker:r.ticker,benchmark:r.benchmark,hasOrders,days,available:!!c};
     });
     const count=rounds.filter(r=>!r.retry).length;
     const repeated=[...groups.values()].filter(g=>g.games>=2)
@@ -332,8 +341,8 @@ const Trend = (() => {
     const next = {...state,version:state.version+1};
     if(cmd.action==='retry'){
       const r=Number.isInteger(cmd.index) && state.history[cmd.index];
-      const id=r?findRound(cases,r):-1;
-      if(id<0)throw Error('완료한 게임만 재도전할 수 있습니다.');
+      const id=r?.days===DAYS?findRound(cases,r):-1;
+      if(id<0)throw Error('완료한 100일 게임만 재도전할 수 있습니다.');
       if(state.retry && state.retry.orders.length<DAYS)throw Error('재도전을 먼저 마치거나 종료해 주세요.');
       next.retry={id,orders:[],previous:r.profit};
     } else if(cmd.action==='resume'){
@@ -368,6 +377,6 @@ const Trend = (() => {
     Object.assign(state,next);
     return result;
   }
-  return {DAYS, INITIAL, KRW_INITIAL, FEE, signal, replay, session, update, rate};
+  return {DAYS, INITIAL, KRW_INITIAL, FEE, indicators, signal, replay, session, update, rate};
 })();
 if (typeof module !== 'undefined') module.exports = Trend;

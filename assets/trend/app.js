@@ -37,6 +37,8 @@ async function send(cmd) {
   const saved=localStorage.getItem(key);
   if(trendCases) {
     const session=saved?JSON.parse(saved):Trend.session(trendCases);
+    if(['archive','report'].includes(cmd?.action) && session.history.some(r=>!r.days))
+      await import('./archive.js');
     const result=Trend.update(trendCases,session,cmd);
     localStorage.setItem(key,JSON.stringify(session));
     return result;
@@ -71,7 +73,7 @@ async function play(action,index) {
     }
     render();
     if(game.review && action && action!=='market') {
-      $('[data-range="60"]').click();
+      $('[data-range="round"]').click();
       $('#panel').scrollIntoView({block:'nearest'});
     }
   } catch(e) {
@@ -92,7 +94,7 @@ function render() {
   $('#retryBar').hidden=!game.retry||!!game.archived;
   if(game.retry){
     const diff=p.profit-game.retry.previous;
-    $('#compare').innerHTML='이전 '+percent(game.retry.previous)+(r?' → 이번 '+percent(p.profit)+' ('+sign(diff)+diff.toFixed(2)+'%p)':' · 같은 50거래일');
+    $('#compare').innerHTML='이전 '+percent(game.retry.previous)+(r?' → 이번 '+percent(p.profit)+' ('+sign(diff)+diff.toFixed(2)+'%p)':' · 같은 '+game.days+'거래일');
     $('#resume').textContent=r?'일반 게임으로':'재도전 종료';
   }
   $('#archiveBar').hidden=!game.archived;
@@ -103,9 +105,11 @@ function render() {
   $('#journal').hidden=!!game.legacy;
   $('[data-layer=mine]').hidden=!!game.legacy;
   $('#region').value=game.retry?game.country:game.mode;
-  $('#source').textContent=kr?'국내 일봉 · 금융위원회 주식시세정보':'미국 일봉 · Nasdaq';
+  $('#source').textContent=game.days===Trend.DAYS?(kr?'국내':'미국')+' 일봉 · 네이버 증권':kr?'국내 일봉 · 금융위원회 주식시세정보':'미국 일봉 · Nasdaq';
   const [asof,,,,close]=bars.at(-1), prev=bars.at(-2)[4], delta=close-prev;
-  const day=r?50:p.log.length+1;
+  const day=r?game.days:p.log.length+1;
+  $('#totalDays').textContent='/ '+game.days+'일';
+  $('[data-range="round"]').hidden=!r;
   $('#symbol').innerHTML=r?icon('chart'):'?';
   $('#name').textContent=r?r.name:'블라인드 종목';
   $('#ticker').innerHTML=r?r.ticker:icon('lock')+(kr?'국내':'미국')+' · 비공개';
@@ -116,7 +120,7 @@ function render() {
   $('#stageLabel').textContent=game.archived?'지난 게임':r?'게임 완료':'거래일';
   $('#date').textContent=date(next||asof);
   $('#day').textContent=String(day).padStart(2,'0');
-  $('#progress').style.width=day*2+'%';
+  $('#progress').style.width=day/game.days*100+'%';
   $('#equityLabel').textContent=r?'최종 자산':'총 자산';
   $('#equity').textContent=money(p.equity);
   $('#profit').className=tone(p.profit);
@@ -130,7 +134,7 @@ function render() {
   $('#again').innerHTML=(game.retry?'일반 게임으로':game.completed===game.total?'새 회차 시작':!game.markets.includes(game.mode)&&game.mode!=='all'?'남은 시장으로':'다음 게임')+icon('next');
   $('[data-action=sell]').disabled=!p.shares;
   $('[data-action=buy]').disabled=!p.cash;
-  $('#hint span').textContent=day===50?'마지막 거래일 종가에 전량 자동 청산됩니다':'선택하면 다음 거래일 시가에 체결됩니다';
+  $('#hint span').textContent=day===game.days?'마지막 거래일 종가에 전량 자동 청산됩니다':'선택하면 다음 거래일 시가에 체결됩니다';
   $('#analysis').hidden=!r;
   $('#analysis').innerHTML=r?'<h2>종목과 시장 배경</h2>'+review(r):'';
   renderIndices(game.indices);
@@ -184,12 +188,15 @@ function modal(title,html) {
 const sizeText='매수는 남은 현금, 매도는 보유 수량을 기준으로 선택한 비중만큼 거래합니다. 100%는 전액 매수 또는 전량 매도입니다. 홀드는 현재 상태를 유지하고 하루를 넘깁니다.';
 $('#sizeHelp').onclick=()=>modal('주문 비중','<p>'+sizeText+'</p>');
 $('#help').onclick=()=>modal('게임 방법',`
-<h3>50거래일 동안 하루에 한 번 선택하세요</h3>
+<h3>100거래일 동안 하루에 한 번 선택하세요</h3>
 <p>국내 주식은 1,000만 원, 미국 주식은 1만 달러로 시작합니다. 상단에서 시장을 바꾸면 하던 게임은 자동 저장됩니다. 원래 시장을 선택하면 이어서 할 수 있습니다. 완료 화면에서는 다음 게임부터 적용됩니다.</p>
-<p>차트는 직전 거래일 종가까지만 보여 줍니다. 매수·매도는 표시된 다음 거래일 시가에 체결되고 일봉이 하나씩 공개됩니다. 50일째 남은 주식은 종가에 자동으로 매도합니다.</p>
+<p>차트는 직전 거래일 종가까지만 보여 줍니다. 매수·매도는 표시된 다음 거래일 시가에 체결되고 일봉이 하나씩 공개됩니다. 마지막 날 남은 주식은 종가에 자동으로 매도합니다.</p>
 <p>${sizeText}</p>
 <h3>시장 지수</h3>
 <p>상단에는 종목의 마지막 종가 시점까지 마감한 각 지수의 종가, 전일 등락률과 최근 20거래일 흐름이 표시됩니다. 지수를 누르면 60거래일 추이를 볼 수 있습니다. 국내 장 마감 시점에는 미국의 같은 날짜 종가가 아직 나오지 않습니다.</p>
+<h3>진입과 청산 기준선</h3>
+<p>20일 전고점과 10일 저점은 마지막으로 공개된 봉을 제외한 직전 20일의 최고가와 10일의 최저가입니다. 52주 최고가는 공개된 마지막 봉을 포함한 최근 252거래일 고가 중 가장 높은 값입니다.</p>
+<p>각 비율은 해당 가격 대비 종가의 등락률입니다. 지표를 누르면 차트의 점선이 바뀌고, 다시 누르면 숨겨집니다. 복기표에서 거래를 고르면 주문을 결정한 날 기준으로 바뀝니다.</p>
 <h3>차트와 거래</h3>
 <p>빨강은 양봉, 파랑은 음봉입니다. 선은 종가의 단순 이동평균입니다. 차트에서 각 봉을 짚으면 시세, 거래량, 직전 20일 고가와 10일 저가가 표시됩니다. B는 매수, S는 매도입니다.</p>
 <p>게임 종료 후 원은 내 체결, 마름모는 기준 전략 체결입니다. ×는 마지막 날 자동 청산입니다. 표시나 비교표의 행을 누르면 해당 거래를 복기할 수 있습니다. 두 시점이 다르면 연결되는 기준 체결일도 함께 강조합니다.</p>
@@ -200,9 +207,9 @@ $('#help').onclick=()=>modal('게임 방법',`
 <p>소수점 거래로 모의 체결하며 비용은 매수·매도 각각 0.1%입니다. 수량과 금액은 반올림해 표시합니다. 배당, 환율, 세금과 추가 슬리피지는 제외합니다.</p>
 <h3>연습 기록</h3>
 <p>완료한 판의 차트와 매매 일지를 다시 열 수 있습니다. 복기 중에는 주문할 수 없고, 현재 게임으로 돌아가면 중단한 거래일부터 이어집니다. 기존 기록에 내 주문이 남아 있지 않으면 종목 차트와 기준 전략, 저장된 성과만 표시합니다.</p>
-<p>일반 게임에서는 220종목을 한 번씩 마칠 때까지 같은 종목이 다시 나오지 않습니다. 선택한 시장을 다 풀면 남은 시장으로 이어집니다. 연습 기록에서 수익률이 낮은 순으로 정렬한 뒤 재도전하면 같은 기간을 다시 풀 수 있습니다. 재도전은 일반 게임의 순서나 통계에 영향을 주지 않습니다.</p>
+<p>일반 게임에서는 102종목을 한 번씩 마칠 때까지 같은 종목이 다시 나오지 않습니다. 선택한 시장을 다 풀면 남은 시장으로 이어집니다. 연습 기록에서 수익률이 낮은 순으로 정렬한 뒤 재도전하면 같은 기간을 다시 풀 수 있습니다. 재도전은 일반 게임의 순서나 통계에 영향을 주지 않습니다.</p>
 <h3>연습 구간</h3>
-<p>총 220종목, 224개 구간입니다. 국내 150종목은 2025~2026년 코스피 111종목과 코스닥 39종목입니다. 미국 시장은 2022~2026년 70종목의 74개 구간입니다. 각 시장에서 기준 전략이 수익을 낸 구간과 손실을 낸 구간을 절반씩 골랐습니다. 실제 시장의 승률이나 기대 수익률을 나타내는 표본은 아닙니다.</p>`);
+<p>국내 72종목과 미국 30종목의 103개 구간입니다. 기준 전략으로 100거래일 동안 비용을 뺀 수익률이 5% 이상이었던 구간만 골랐습니다. 진입 시점에 따라 손실이 날 수 있으며 연습 승률을 실제 시장에 그대로 적용할 수 없습니다. 이전 50일 기록은 복기만 가능합니다.</p>`);
 $('#close').onclick=()=>$('dialog').close();
 $('dialog').onclick=e=>{if(e.target===$('dialog'))$('dialog').close();};
 $('#only').onchange=journal;
@@ -274,7 +281,7 @@ $('#indices').onclick=e=>{
 };
 
 function timingText(t){
-  if(t.auto) return '50일째 남은 주식을 종가로 정산했습니다. 매도 신호와는 별개입니다.';
+  if(t.auto) return '마지막 날 남은 주식을 종가로 정산했습니다. 매도 신호와는 별개입니다.';
   const buy=(t.ref||t.mine.action)==='buy';
   const level=buy?t.high:t.low;
   const passed=buy?t.close>level:t.close<level;
@@ -400,7 +407,7 @@ function patternColumn(report,side){
 }
 function reportHTML(r){
   const n=r.rounds.length, normal=r.count;
-  if(!n)return '<div class="noRounds"><h3>아직 완료한 게임이 없습니다.</h3><p>50거래일을 마치면 차트와 승률을 확인할 수 있습니다. 주문 기록이 두 판 이상 쌓이면 반복한 매매 행동도 분석합니다.</p></div>';
+  if(!n)return '<div class="noRounds"><h3>아직 완료한 게임이 없습니다.</h3><p>100거래일을 마치면 차트와 승률을 확인할 수 있습니다. 주문 기록이 두 판 이상 쌓이면 반복한 매매 행동도 분석합니다.</p></div>';
   const summary=`<div class="totals">
     <div>일반 게임<strong>${normal}판</strong></div>
     <div>승률<strong>${r.winRate.toFixed(1)}%</strong></div>
@@ -418,11 +425,11 @@ function reportHTML(r){
   const rows=r.rounds.map((v,i)=>`<div class="roundRow" data-profit="${v.profit}" data-order="${i}">
     <button class="roundLink" data-open="${i}" ${v.available?'':'disabled'}>
     <span class="roundNo">${n-i}판</span>
-    <span class="roundName">${v.retry?'<em>재도전</em>':''}<b>${v.name}</b> <small>${v.ticker}</small>
+    <span class="roundName">${v.retry?'<em>재도전</em>':''}<b>${v.name}</b> <small>${v.ticker} · ${v.days}일</small>
       <small>${date(v.start)} – ${date(v.end)}</small></span>
     <span class="roundProfit">${percent(v.profit)}<small>${v.retry?'이전 '+pct(v.previous):'기준 '+pct(v.benchmark)}</small></span>
     <span class="openRound">${v.available?'차트 복기 ›':'데이터 없음'}${!v.hasOrders&&v.available?'<small>내 주문 없음</small>':''}</span></button>
-    <button class="retryBtn" data-retry="${i}" aria-label="${v.name} 재도전" ${v.available&&!busy?'':'disabled'}>재도전</button></div>`).join('');
+    <button class="retryBtn" data-retry="${i}" aria-label="${v.name} 재도전" ${v.available&&v.days===Trend.DAYS&&!busy?'':'disabled'}>${v.days===Trend.DAYS?'재도전':'복기 전용'}</button></div>`).join('');
   return summary+`<div class="reportTabs">
     <button data-tab="rounds" aria-pressed="true" aria-controls="roundsPanel">지난 게임 ${n}</button>
     <button data-tab="patterns" aria-pressed="false" aria-controls="patternsPanel">반복 실수 점검 ${r.repeated.length}</button>
@@ -495,7 +502,7 @@ $('#content').onclick=async e=>{
     game=snapshot;
     $('#only').checked=false;
     render();
-    $('[data-range="60"]').click();
+    $('[data-range="round"]').click();
     window.scrollTo(0,0);
     if(b.dataset.day)showTiming(game.timing.findIndex(t=>!t.auto&&t.day===Number(b.dataset.day)));
   }catch(e){

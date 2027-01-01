@@ -380,3 +380,40 @@ dialog.records{width:min(790px,95vw);max-height:90dvh}
   #retryBar{gap:6px;padding:9px}
   #compare{font-size:11px;margin-left:7px}
 }
+
+/* Price thresholds use the closing date displayed above the chart. */
+#levels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:0 0 14px}
+#levels button{display:grid;grid-template-columns:auto 1fr;column-gap:7px;row-gap:2px;justify-items:start;border:1px solid var(--line);padding:9px 13px;background:#fafbfd;min-width:0}
+#levels span{grid-column:1/-1;color:#5e6d87;font-size:12px;font-weight:600;display:flex;gap:7px;align-items:center}
+#levels b{font-size:16px;letter-spacing:-.03em}
+#levels small{font-size:12px;white-space:nowrap}
+#levels button[aria-pressed=true]{background:#f1f5ff;border-color:#9bb1ff}
+#levels button[aria-pressed=true] span{color:#3256c5}
+#levels button[aria-pressed=true] span:after{content:"";border-top:2px dashed #3b5989;width:18px}
+#levels button:enabled:hover{border-color:#809cef;filter:none}
+#levels button:disabled{opacity:.72}
+#market .quote{margin-bottom:14px}
+#market .toolbar{border:0;padding-top:0}
+@media(max-width:1120px){
+ #levels button{padding:8px;gap:3px 6px}
+ #levels b{font-size:14px}
+ #levels small{font-size:11px}
+}
+@media(max-width:980px) and (min-width:901px),(max-width:610px){
+ #levels{gap:5px;margin-bottom:8px}
+ #levels button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:6px 8px}
+ #levels span{font-size:11px;gap:4px}
+ #levels b{font-size:13px}
+ #levels button[aria-pressed=true] span:after{width:10px}
+ #market .quote{margin-bottom:10px}
+}
+@media(max-width:400px){
+ #levels button{padding:5px}
+ #levels b{font-size:12px}
+ #market:has(#legend:not([hidden])) .ranges button{width:27px}
+}
+@media(max-width:355px){
+ #market:has(#legend:not([hidden])) .averages button:before{display:none}
+ #levels button[aria-pressed=true] span:after{display:none}
+}
+#levelDate{font-size:12px;color:#405b94;font-weight:650;margin-bottom:6px}

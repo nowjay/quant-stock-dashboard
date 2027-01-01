@@ -8,9 +8,12 @@ function createChart(plot) {
   const label = (x,y,t,anchor='start',c='#78869d') =>
     `<text x="${x}" y="${y}" text-anchor="${anchor}" fill="${c}">${t}</text>`;
   let data, range=60, visible, step, w, h, selected;
+  let level='high';
+  const options=Array.from(document.querySelectorAll('[data-level]'));
   const layers={mine:true,ref:true};
   const won=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:0});
-  const px=v=>data.country==='kr'?won.format(v):v.toFixed(2);
+  const usd=new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:false});
+  const px=v=>data.country==='kr'?won.format(v):usd.format(v);
   function draw() {
     if (!data || !plot.clientWidth) return;
     tip.hidden = true;
@@ -19,7 +22,8 @@ function createChart(plot) {
     w=plot.clientWidth-margin;
     h=plot.clientHeight-27;
     const volumeTop=h*.8, last=bars.at(-1);
-    const offset=Math.max(0,bars.length-range);
+    const limit=range==='round'?data.days+21:range;
+    const offset=Math.max(0,bars.length-limit);
     visible=bars.slice(offset);
     step=w/(visible.length+1);
     const x=i=>(i+.6)*step;
@@ -30,7 +34,26 @@ function createChart(plot) {
       })
     }));
     const values=curves.flatMap(m=>m.values).filter(v=>v!==null);
-    const boundary=selected&&!selected.auto ? ((selected.ref||selected.mine.action)==='buy'
+    // For a selected fill, stop at the previous close when the order was decided.
+    const end=selected&&!selected.auto?bars.length-data.days+selected.day-1:bars.length;
+    const levels=Trend.indicators(bars,end);
+    const basis=levels[level];
+    const asOf=document.querySelector('#levelDate');
+    asOf.hidden=!selected || !!selected.auto;
+    if(!asOf.hidden)asOf.textContent=selected.day+'일차 주문 판단 기준 · '+levels.signalDate.replaceAll('-','.')+' 종가 '+money(levels.close,data.country);
+    options.forEach(btn=>{
+      const k=btn.dataset.level, value=levels[k];
+      btn.disabled=value==null;
+      btn.setAttribute('aria-pressed',level===k && !btn.disabled);
+      btn.querySelector('b').textContent=value==null?'—':money(value,data.country);
+      const change=btn.querySelector('small');
+      const gap=Trend.rate(levels.close,value||levels.close);
+      change.textContent=value==null?'자료 부족':pct(gap);
+      change.className=tone(gap);
+      btn.title=levels.signalDate+' 종가 기준 · '+btn.querySelector('span').textContent+' 대비 '+change.textContent+' · 차트 기준선 전환';
+    });
+    if(basis && end>offset)values.push(basis);
+    const boundary=selected&&!selected.auto && level===((selected.ref||selected.mine.action)==='buy'?'high':'low') ? ((selected.ref||selected.mine.action)==='buy'
       ? {value:selected.high,lookback:20} : {value:selected.low,lookback:10}) : null;
     const selectedIndex=visible.findIndex(b=>b[0]===selected?.date);
     if(boundary && selectedIndex>0) values.push(boundary.value);
@@ -51,6 +74,15 @@ function createChart(plot) {
       if(Math.abs(cy-bid)>17)grid.push(label(w+10,cy+4,px(p)));
     }
     grid.push(line(0,volumeTop,w,volumeTop),line(0,h,w,h));
+    if(basis && end>offset && !boundary){
+      const annual=level==='year', to=end-(annual?0:1);
+      const pos=bars.slice(0,to).findLastIndex(b=>b[level==='low'?3:2]===basis);
+      const left=selected && pos>=offset?x(pos-offset):0;
+      const right=selected?x(end-1-offset):w;
+      const yy=y(basis), ink='#3b5989';
+      grid.push(line(left,yy,right,yy,ink,'data-guide="'+level+'" stroke-width="1.5" stroke-dasharray="6 4"'));
+      if(pos>=offset)overlays.push(`<circle cx="${left}" cy="${yy}" r="3.5" fill="${ink}" stroke="white"/>`);
+    }
     const every=Math.ceil(visible.length/(w/(compact?58:91)));
     const logs=new Map((data.legacy?timing:player.log).map(r=>[r.date,r]));
     if(boundary && selectedIndex>0){
@@ -66,7 +98,7 @@ function createChart(plot) {
       const r=compact?6.3:8, fill=row.auto?'#52617b':color(buy);
       const direction=buy?1:-1;
       let cy=base+direction*(r+6);
-      // Stack simultaneous trades, including a day-50 open and closing liquidation.
+      // Stack simultaneous trades, including a final open and closing liquidation.
       const crowded=()=>points.some(p=>Math.abs(p.x-cx)<2*r && Math.abs(p.y-cy)<2*r);
       if(crowded())cy+=direction*(2*r+4);
       if(crowded() || cy<8 || cy>volumeTop-10) {
@@ -131,8 +163,7 @@ function createChart(plot) {
     const idx=Math.min(visible.length-1,Math.max(0,Math.floor((e.clientX-plot.getBoundingClientRect().left)/step)));
     const [date,...vals]=visible[idx];
     const end=data.bars.length-visible.length+idx;
-    const high=Math.max(...data.bars.slice(end-20,end).map(b=>b[2]));
-    const low=Math.min(...data.bars.slice(end-10,end).map(b=>b[3]));
+    const {high,low,year}=end>=20?Trend.indicators(data.bars,end+1):{};
     const orders=(data.timing||[]).filter(t=>t.date===date).map(t=>{
       const sides=[t.mine&&layers.mine?'나 '+labels[t.mine.action]:'',t.ref&&layers.ref?'기준 '+labels[t.ref]:''].filter(Boolean);
       return sides.length?`<div class="tip-order">${sides.join(' · ')}<br>${t.auto?'자동 청산':'시가 체결'} ${px(t.price)}</div>`:'';
@@ -146,10 +177,15 @@ function createChart(plot) {
     tip.innerHTML=`<b>${date.replaceAll('-','.')}</b><dl>${['시가','고가','저가','종가','거래량'].map((v,i)=>
       `<dt>${v}</dt><dd>${i===4?vals[i].toLocaleString('en-US'):px(vals[i])}</dd>`).join('')}
       ${end>=20?`<dt>직전 20일 고가</dt><dd>${px(high)}</dd>
+      ${year?`<dt>52주 최고가</dt><dd>${px(year)}</dd>`:''}
       <dt>직전 10일 저가</dt><dd>${px(low)}</dd>`:''}</dl>${orders}`;
   }
   plot.onpointermove=plot.onpointerdown=inspect;
   plot.onpointerleave=()=>{ tip.hidden=true; svg.querySelector('#cursor')?.setAttribute('visibility','hidden'); };
+  options.forEach(btn=>btn.onclick=()=>{
+    level=level===btn.dataset.level?null:btn.dataset.level;
+    draw();
+  });
   document.querySelectorAll('[data-ma]').forEach(el=>el.onclick=()=>{
     const n=+el.dataset.ma;
     if(enabled.has(n))enabled.delete(n);else enabled.add(n);
@@ -157,7 +193,7 @@ function createChart(plot) {
   });
   document.querySelectorAll('[data-range]').forEach(el=>el.onclick=()=>{
     document.querySelectorAll('[data-range]').forEach(b=>b.setAttribute('aria-pressed',b===el));
-    range=Number(el.dataset.range)||Infinity;draw();
+    range=el.dataset.range==='round'?'round':Number(el.dataset.range)||Infinity;draw();
   });
   new ResizeObserver(draw).observe(plot);
   const buttons=document.querySelectorAll('[data-layer]');
@@ -174,6 +210,10 @@ function createChart(plot) {
     if(point && data.timing) showTiming(data.timing.findIndex(t=>t.day===Number(point.dataset.day)&&!!t[point.dataset.trade]&&!!t.auto===point.hasAttribute('data-auto')),false);
   };
   function render(state){
+    if(!data || !!state.review!==!!data.review || state.archived!==data.archived){
+      range=state.review?'round':60;
+      document.querySelectorAll('[data-range]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.range===String(range)));
+    }
     data=state;
     selected=null;
     layers.mine=layers.ref=true;
@@ -183,8 +223,9 @@ function createChart(plot) {
     selected=row;
     layers.mine=layers.ref=true;
     updateLayers();
-    const lookback=(row.ref||row.mine.action)==='buy'?20:10;
-    if (range===30 && (row.day<=21+lookback || row.relative?.day<=20))document.querySelector('[data-range="60"]').click();
+    level=row.auto?null:(row.ref||row.mine.action)==='buy'?'high':'low';
+    if(data.days-Math.min(row.day,row.relative?.day??row.day)+22>range)
+      document.querySelector('[data-range="round"]').click();
     draw();
   };
   return render;

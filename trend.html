@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>추세추종 연습게임 · QUANT</title>
-<link rel="stylesheet" href="assets/trend/style.css">
-<script defer src="assets/trend/indices.js"></script>
-<script defer src="assets/trend/engine.js"></script>
-<script defer src="assets/trend/cases.js"></script>
-<script defer src="assets/trend/chart.js"></script>
-<script defer src="assets/trend/app.js"></script>
+<link rel="stylesheet" href="assets/trend/style.css?v=100d1">
+<script defer src="assets/trend/indices.js?v=100d1"></script>
+<script defer src="assets/trend/engine.js?v=100d1"></script>
+<script defer src="assets/trend/cases.js?v=100d1"></script>
+<script defer src="assets/trend/chart.js?v=100d1"></script>
+<script defer src="assets/trend/app.js?v=100d1"></script>
 </head>
 <body>
 <header><div class="wrap">
@@ -40,12 +40,18 @@
    </div></div>
    <div id="asof"></div>
   </div>
+  <div id="levelDate" hidden></div>
+  <div id="levels" role="group" aria-label="종가 대비 가격 기준선 선택">
+   <button data-level="high" aria-pressed="true"><span>20일 전고점</span><b></b><small></small></button>
+   <button data-level="year" aria-pressed="false"><span>52주 최고가</span><b></b><small></small></button>
+   <button data-level="low" aria-pressed="false"><span>10일 저점</span><b></b><small></small></button>
+  </div>
   <div class="toolbar">
    <div class="averages"><span>이동평균</span>
     <button data-ma="5" aria-pressed="true">5일</button><button data-ma="20" aria-pressed="true">20일</button><button data-ma="60" aria-pressed="true">60일</button>
    </div>
    <div class="tools">
-    <div class="ranges"><button data-range="30">30일</button><button data-range="60" aria-pressed="true">60일</button><button data-range="all">전체</button></div>
+    <div class="ranges"><button data-range="30">30일</button><button data-range="60" aria-pressed="true">60일</button><button data-range="round" hidden>실습</button><button data-range="all">전체</button></div>
     <button id="expand" aria-label="차트 확대" title="차트 확대"><i data-icon="expand"></i></button>
    </div>
   </div>
@@ -60,7 +66,7 @@
  <aside class="card" id="panel">
   <div id="stage">
    <div class="stageHead"><span id="stageLabel">거래일</span><span id="date"></span></div>
-   <div class="days"><b id="day"></b><span>/ 50일</span></div>
+   <div class="days"><b id="day"></b><span id="totalDays">/ 100일</span></div>
    <div class="track"><div id="progress"></div></div>
   </div>
   <div id="account">
