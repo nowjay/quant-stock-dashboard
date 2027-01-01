@@ -66,7 +66,7 @@ jobs:
         env:
           TZ: Asia/Seoul
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
-        run: python3 tools/build_krx.py
+        run: python3 -u tools/build_krx.py
 
       - name: 미국 일봉 캐시 복원
         uses: actions/cache/restore@v4
@@ -80,7 +80,7 @@ jobs:
       - name: 미국 일봉 생성
         id: us
         timeout-minutes: 30
-        run: python3 tools/build_us_daily.py --budget 1200
+        run: python3 -u tools/build_us_daily.py --budget 1200
 
       # 스크리너가 일봉 파일 수천 개를 받지 않고 전 종목을 평가하도록, 같은 채점 코드(assets/core)를 node 로 돌려
       # krx/screen.json 하나로 만든다 (약 10초). 미국도 us/screen.json 으로 (SEPA · RS 분위표 포함)

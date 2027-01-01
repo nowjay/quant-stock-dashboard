@@ -4,6 +4,7 @@ import math
 import os
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -67,11 +68,17 @@ def history(code, start, end, foreign=True, get=json_get):
 
 
 def kr_snapshot(codes, day, get=json_get):
-    items = {}
-    for pos in range(0, len(codes), 80):
-        batch = codes[pos:pos+80]
+    def fetch(batch):
         obj = get('https://polling.finance.naver.com/api/realtime/domestic/stock/'+','.join(batch))
-        for row in (obj or {}).get('datas', []):
+        time.sleep(0.2)
+        return batch, (obj or {}).get('datas', [])
+
+    items = {}
+    batches = [codes[pos:pos+80] for pos in range(0, len(codes), 80)]
+    with ThreadPoolExecutor(3) as pool:
+        responses = list(pool.map(fetch, batches))
+    for batch, quotes in responses:
+        for row in quotes:
             code = row.get('itemCode')
             if code not in batch or row.get('marketStatus') != 'CLOSE':
                 continue
@@ -87,7 +94,6 @@ def kr_snapshot(codes, day, get=json_get):
                                      number(row.get('marketValueFullRaw') or 0)]
             except (ValueError, KeyError, TypeError):
                 continue
-        time.sleep(0.14)
     return items
 
 

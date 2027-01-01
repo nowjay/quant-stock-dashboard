@@ -85,8 +85,8 @@ def call(kind, key, params, tries=4):
     last = None
     for i in range(tries):
         try:
-            r = subprocess.run(['curl', '-sS', '-m', '90', '-K', '-'], input=('url = "%s"\n' % url).encode(),
-                               capture_output=True, timeout=100)
+            r = subprocess.run(['curl', '-sS', '--connect-timeout', '8', '-m', '30', '-K', '-'], input=('url = "%s"\n' % url).encode(),
+                               capture_output=True, timeout=35)
             body = r.stdout.decode('utf-8', 'replace').strip()
             if r.returncode != 0 or not body:
                 raise ApiError('NET', r.stderr.decode('utf-8', 'replace').strip()[:120] or 'empty body')
@@ -326,16 +326,18 @@ def supplement(table, sessions):
         return set()
     prior = table[official]
     codes = sorted(prior)
+    active = {code for code in codes if prior[code][4] and prior[code][10] != 'ETF'}
     added = set()
     for day in wanted:
         cache = read_cache('close', day)
         rows = dict(cache['rows']) if cache else {}
-        if day == wanted[-1]:
+        if day == wanted[-1] and (not rows or len(active - rows.keys()) > 0.005*len(active)):
             snapshot = close.kr_snapshot(codes, day)
             rows.update({code:bar+prior[code][9:] for code,bar in snapshot.items()})
         # A missed run can leave a gap between the official history and today's snapshot.
         # Backfill from daily bars with an overlapping adjusted prior close.
         if not rows:
+            print(f'{day} 정규장 일괄 시세 없음 · 종목별 일봉으로 복구')
             previous = max(d for d, r in table.items() if r and d<day)
             def recover(code):
                 bars = close.history(code, previous, day, foreign=False)
@@ -347,7 +349,12 @@ def supplement(table, sessions):
                 diff = bar[3]-base
                 return code,bar+[diff,100*diff/base,0,prior[code][8],*prior[code][9:]]
             with ThreadPoolExecutor(4) as pool:
-                rows = {code:r for code,r in pool.map(recover,codes) if r}
+                # Stop on an upstream outage before retrying thousands of symbols.
+                sample = sorted(active)[:12]
+                rows = {code:r for code,r in pool.map(recover,sample) if r}
+                if rows:
+                    rest = [code for code in codes if code not in sample]
+                    rows.update({code:r for code,r in pool.map(recover,rest) if r})
         if len(rows)<0.9*len(prior):
             raise RuntimeError(f'{day} 국내 정규장 종가 부족 {len(rows)}/{len(prior)}')
         table[day] = {**rows, **table.get(day, {})}
@@ -366,6 +373,11 @@ def main(sessions=None):
 
     today = datetime.now(KST).date()
     days = weekdays(WEEKDAYS, today - timedelta(days=1))  # 당일 시세는 다음 날 게시
+    if sessions:
+        # Avoid querying the public API repeatedly for known market holidays.
+        closed = {day.replace('-', '') for day in sessions}
+        first = min(closed)
+        days = [d for d in days if d < first or d in closed]
     print('공공데이터 주식시세 %s ~ %s (평일 %d일)' % (days[0], days[-1], len(days)))
 
     failed = None                                        # API 를 부르지 못해 받아 둔 날짜만으로 만드는 경우의 사유
